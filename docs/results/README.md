@@ -1,0 +1,13 @@
+# 结果报告
+
+每个 issue 完成时写一份结果报告，仿真任务和台架试验都放在这里。
+
+- 文件名：`issue-<编号>-<简短英文描述>.md`，与分支名一致，例如 `issue-3-reference-body.md`。
+- 模板：[../templates/result.md](../templates/result.md)。
+- 配图放在与报告同名的文件夹里，例如 `issue-3-reference-body/compare.png`。视频和大文件放 GitHub Release 或外部存储，这里只放链接。
+
+## 索引
+
+| Issue | 报告 | 一句话结论 |
+| --- | --- | --- |
+| | （暂无） | |

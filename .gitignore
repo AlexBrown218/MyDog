@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# 仿真：下载的数据集和运行输出（只提交下载脚本和校验和）
+# 注意：bench/<name>/data/ 是台架原始数据，需要提交，所以不忽略全局 data/
+sim/data/
+sim/outputs/
+**/checkpoints/
+**/runs/
+**/wandb/
+**/mlruns/
+*.ckpt
+*.pt
+*.npz
+
+# 视频和大文件（放 GitHub Release 或外部存储）
+*.mp4
+*.mov
+*.avi
+*.mkv
+
+# 编辑器和系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 密钥和本地配置
+.env
+.env.*
+!.env.example

@@ -1,0 +1,11 @@
+# 仓库里统一用 LF。Windows 编辑、WSL2 运行时不会因为换行符出问题。
+* text=auto eol=lf
+
+# 二进制
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.pdf binary
+*.stl binary
+*.step binary
+*.stp binary
