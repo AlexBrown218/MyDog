@@ -33,12 +33,17 @@ from mydog_sim.dog import COLLISION_MODES
 DEFAULT_BATCHES = "1,16,64,256,1024,2048,4096,8192,16384,32768"
 SIM_DIR = Path(__file__).resolve().parents[1]
 
+# warp 后端每个环境预留的（接触数, 约束行数）。来自 #2 用 scripts/contact_stats.py 对 dm_control 犬模型的实测：
+#   floor：随机控制下最多 27 个接触、130 行约束
+#   full ：随机控制下最多 64 个接触、365 行约束
+# 按最大值留约两倍余量。换成幼崽模型后要重新统计。预留过多会白占显存，过少会丢接触。
+WARP_LIMITS = {"floor": (64, 320), "full": (128, 768)}
+
 
 def run_single(args: argparse.Namespace) -> dict:
     """在当前进程里测一个并行数，返回一条结果。"""
     os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
     import jax
-    import jax.numpy as jnp
     import numpy as np
     from mujoco import mjx
 
@@ -55,7 +60,12 @@ def run_single(args: argparse.Namespace) -> dict:
     kw = {}
     if args.impl == "warp":
         kw = {"naconmax": b * args.nacon_per_world, "njmax": args.njmax}
-    mx = mjx.put_model(m, impl=args.impl)
+    mkw = {}
+    if args.impl == "warp" and args.graph_mode is not None:
+        from warp import JaxCallableGraphMode
+
+        mkw["graph_mode"] = JaxCallableGraphMode[args.graph_mode.upper()]
+    mx = mjx.put_model(m, impl=args.impl, **mkw)
     dx = mjx.put_data(m, d, impl=args.impl, **kw)
 
     # 复制成 b 份，铰链关节角加 ±0.02 rad 扰动（前 7 个是浮动基座的位置和四元数）
@@ -154,6 +164,8 @@ def run_sweep(args: argparse.Namespace) -> int:
             "--steps", str(args.steps), "--repeats", str(args.repeats),
             "--nacon-per-world", str(args.nacon_per_world), "--njmax", str(args.njmax),
         ]
+        if args.graph_mode is not None:
+            cmd += ["--graph-mode", args.graph_mode]
         if args.iterations is not None:
             cmd += ["--iterations", str(args.iterations)]
         if args.ls_iterations is not None:
@@ -213,11 +225,18 @@ def main() -> int:
     ap.add_argument("--repeats", type=int, default=5)
     ap.add_argument("--iterations", type=int, default=None, help="覆盖模型的求解器迭代次数")
     ap.add_argument("--ls-iterations", type=int, default=None, help="覆盖线搜索迭代次数")
-    ap.add_argument("--nacon-per-world", type=int, default=128, help="warp：每个环境预留的接触数")
-    ap.add_argument("--njmax", type=int, default=1024, help="warp：每个环境预留的约束行数")
+    ap.add_argument("--nacon-per-world", type=int, default=None, help="warp：每个环境预留的接触数，默认见 WARP_LIMITS")
+    ap.add_argument("--njmax", type=int, default=None, help="warp：每个环境预留的约束行数，默认见 WARP_LIMITS")
+    ap.add_argument("--graph-mode", choices=["none", "jax", "warp", "warp_staged", "warp_staged_ex"], default=None,
+                    help="warp：CUDA graph 的捕获方式，默认由 MJX 决定（GPU 上为 warp）")
     ap.add_argument("--timeout", type=int, default=1800, help="单个并行数的超时（秒）")
     ap.add_argument("--single", type=int, default=None, help=argparse.SUPPRESS)
     args = ap.parse_args()
+    nacon, njmax = WARP_LIMITS[args.collision]
+    if args.nacon_per_world is None:
+        args.nacon_per_world = nacon
+    if args.njmax is None:
+        args.njmax = njmax
 
     if args.single is not None:
         print(json.dumps(run_single(args)))

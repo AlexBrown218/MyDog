@@ -76,6 +76,10 @@ uv run python scripts/bench_parallel.py --impl warp --collision full
 
 脚本逐个测试并行数（默认 1 到 32768），每个并行数在独立子进程里跑，遇到显存不足就停。结果写到 `outputs/bench/`，并在终端打印 Markdown 表。参数说明见 `--help`。
 
+RTX 4070 Ti 上的结果和结论见 [docs/results/issue-2-sim-env.md](../docs/results/issue-2-sim-env.md)。简单说：用 warp 后端，4,096–8,192 个并行环境。
+
+warp 后端要预先给每个环境分配接触和约束的空间（`--nacon-per-world`、`--njmax`）。默认值是按 dm_control 犬模型实测的最大值留了两倍余量，换模型后要重新统计。
+
 ## 碰撞模式
 
 dm_control 犬模型原版有约 5,500 对候选碰撞，大部分是身体部件之间的自碰撞，还有给叼球任务准备的牙齿碰撞体。`mydog_sim.dog.load_dm_control_dog(collision=...)` 提供两种模式：

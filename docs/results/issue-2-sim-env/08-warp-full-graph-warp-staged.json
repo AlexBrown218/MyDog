@@ -1,0 +1,79 @@
+{
+  "args": {
+    "impl": "warp",
+    "collision": "full",
+    "batch_sizes": "4096,8192,16384",
+    "steps": 100,
+    "repeats": 5,
+    "iterations": null,
+    "ls_iterations": null,
+    "nacon_per_world": 96,
+    "njmax": 320,
+    "graph_mode": "warp_staged",
+    "timeout": 1800,
+    "single": null
+  },
+  "env": {
+    "versions": {
+      "jax": "0.12.1",
+      "jaxlib": "0.12.1",
+      "jax-cuda13-plugin": "0.12.1",
+      "mujoco": "4.1.0",
+      "mujoco-mjx": "4.1.0",
+      "dm-control": "1.0.53",
+      "warp-lang": "1.19.0"
+    },
+    "backend": "gpu",
+    "devices": [
+      "gpu:NVIDIA GeForce RTX 4070 Ti"
+    ],
+    "model": {
+      "nq": 80,
+      "nv": 79,
+      "nu": 38,
+      "nbody": 62,
+      "njnt": 74,
+      "ngeom": 290,
+      "ntendon": 8,
+      "nmesh": 162,
+      "timestep_s": 0.005,
+      "total_mass_kg": 10.240944392383923,
+      "solver": "mjSOL_NEWTON",
+      "iterations": 100,
+      "ls_iterations": 50,
+      "cone": "mjCONE_PYRAMIDAL",
+      "integrator": "mjINT_EULER"
+    },
+    "mujoco_c_single_thread_steps_per_s": 11910.05769772318,
+    "python": "3.12.16",
+    "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "cpu_count": 24,
+    "nvidia_smi": "NVIDIA GeForce RTX 4070 Ti, 610.88, 12282 MiB"
+  },
+  "results": [
+    {
+      "batch": 4096,
+      "ok": true,
+      "steps_per_s": 126828.55420236604,
+      "realtime_factor": 634.1427710118302,
+      "compile_s": 5.601759428999685,
+      "wall_s": 16.14778322500024,
+      "peak_mem_mb": 2262.857666015625,
+      "mem_limit_mb": 9212.0,
+      "diverged_fraction": 0.0,
+      "total_s": 26.682456669000203
+    },
+    {
+      "batch": 8192,
+      "ok": false,
+      "error": "    return x.block_until_ready() |            ^^^^^^^^^^^^^^^^^^^^^ | jax.errors.JaxRuntimeError: UNKNOWN: FFI callback error: RuntimeError: Graph creation error: Warp CUDA error 600: device not ready (in function wp_cuda_graph_create_exec, /builds/omniverse/warp/warp/native/warp.cu:3649) [executable_name='jit_rollout']",
+      "total_s": 7.553553180000108
+    },
+    {
+      "batch": 16384,
+      "ok": false,
+      "error": "W1214 21:54:46.323134   14201 dynamic_slice_fusion_rewriter_v2.cc:190] DynamicSliceFusionRewriterV2: skipping ffi_call.185 because aliased operand 726 shares instruction with operand 727",
+      "total_s": 530.767696114
+    }
+  ]
+}

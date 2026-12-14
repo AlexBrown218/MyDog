@@ -1,0 +1,144 @@
+{
+  "args": {
+    "impl": "warp",
+    "collision": "full",
+    "batch_sizes": "1,16,64,256,1024,2048,4096,8192,16384,32768",
+    "steps": 100,
+    "repeats": 5,
+    "iterations": null,
+    "ls_iterations": null,
+    "nacon_per_world": 128,
+    "njmax": 1024,
+    "timeout": 1800,
+    "single": null
+  },
+  "env": {
+    "versions": {
+      "jax": "0.12.1",
+      "jaxlib": "0.12.1",
+      "jax-cuda13-plugin": "0.12.1",
+      "mujoco": "4.1.0",
+      "mujoco-mjx": "4.1.0",
+      "dm-control": "1.0.53",
+      "warp-lang": "1.19.0"
+    },
+    "backend": "gpu",
+    "devices": [
+      "gpu:NVIDIA GeForce RTX 4070 Ti"
+    ],
+    "model": {
+      "nq": 80,
+      "nv": 79,
+      "nu": 38,
+      "nbody": 62,
+      "njnt": 74,
+      "ngeom": 290,
+      "ntendon": 8,
+      "nmesh": 162,
+      "timestep_s": 0.005,
+      "total_mass_kg": 10.240944392383923,
+      "solver": "mjSOL_NEWTON",
+      "iterations": 100,
+      "ls_iterations": 50,
+      "cone": "mjCONE_PYRAMIDAL",
+      "integrator": "mjINT_EULER"
+    },
+    "mujoco_c_single_thread_steps_per_s": 12175.343625181828,
+    "python": "3.12.16",
+    "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "cpu_count": 24,
+    "nvidia_smi": "NVIDIA GeForce RTX 4070 Ti, 610.88, 12282 MiB"
+  },
+  "results": [
+    {
+      "batch": 1,
+      "ok": true,
+      "steps_per_s": 730.9672099207479,
+      "realtime_factor": 3.6548360496037398,
+      "compile_s": 1.9713371630000438,
+      "wall_s": 0.6840252109998346,
+      "peak_mem_mb": 23.535400390625,
+      "mem_limit_mb": 9212.0,
+      "diverged_fraction": 0.0,
+      "total_s": 6.26412087000017
+    },
+    {
+      "batch": 16,
+      "ok": true,
+      "steps_per_s": 3903.751044647859,
+      "realtime_factor": 19.518755223239296,
+      "compile_s": 2.2472184759999436,
+      "wall_s": 2.0493110110001,
+      "peak_mem_mb": 39.5546875,
+      "mem_limit_mb": 9212.0,
+      "diverged_fraction": 0.0,
+      "total_s": 8.353647463000016
+    },
+    {
+      "batch": 64,
+      "ok": true,
+      "steps_per_s": 12442.338543391968,
+      "realtime_factor": 62.211692716959845,
+      "compile_s": 2.407346119000067,
+      "wall_s": 2.571863793000148,
+      "peak_mem_mb": 100.55419921875,
+      "mem_limit_mb": 9212.0,
+      "diverged_fraction": 0.0,
+      "total_s": 8.991476037999973
+    },
+    {
+      "batch": 256,
+      "ok": true,
+      "steps_per_s": 45319.97469390669,
+      "realtime_factor": 226.59987346953346,
+      "compile_s": 2.4354349470002035,
+      "wall_s": 2.8243616830000065,
+      "peak_mem_mb": 419.20458984375,
+      "mem_limit_mb": 9212.0,
+      "diverged_fraction": 0.0,
+      "total_s": 9.20248288799985
+    },
+    {
+      "batch": 1024,
+      "ok": true,
+      "steps_per_s": 124188.56438162604,
+      "realtime_factor": 620.9428219081302,
+      "compile_s": 2.6752235939998172,
+      "wall_s": 4.122762853000268,
+      "peak_mem_mb": 1458.519775390625,
+      "mem_limit_mb": 9212.0,
+      "diverged_fraction": 0.0,
+      "total_s": 10.594059411999751
+    },
+    {
+      "batch": 2048,
+      "ok": true,
+      "steps_per_s": 153053.115657889,
+      "realtime_factor": 765.265578289445,
+      "compile_s": 3.106487487999857,
+      "wall_s": 6.690487779999785,
+      "peak_mem_mb": 2710.785400390625,
+      "mem_limit_mb": 9212.0,
+      "diverged_fraction": 0.0,
+      "total_s": 13.66838394899969
+    },
+    {
+      "batch": 4096,
+      "ok": true,
+      "steps_per_s": 186636.6125146295,
+      "realtime_factor": 933.1830625731475,
+      "compile_s": 3.9746028140002636,
+      "wall_s": 10.973195304,
+      "peak_mem_mb": 5022.902587890625,
+      "mem_limit_mb": 9212.0,
+      "diverged_fraction": 0.0,
+      "total_s": 19.323389904000123
+    },
+    {
+      "batch": 8192,
+      "ok": false,
+      "error": "OOM",
+      "total_s": 17.793545682000058
+    }
+  ]
+}

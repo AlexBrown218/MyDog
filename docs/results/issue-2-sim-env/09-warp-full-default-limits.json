@@ -1,0 +1,85 @@
+{
+  "args": {
+    "impl": "warp",
+    "collision": "full",
+    "batch_sizes": "2048,4096,8192",
+    "steps": 100,
+    "repeats": 5,
+    "iterations": null,
+    "ls_iterations": null,
+    "nacon_per_world": 128,
+    "njmax": 768,
+    "graph_mode": null,
+    "timeout": 1800,
+    "single": null
+  },
+  "env": {
+    "versions": {
+      "jax": "0.12.1",
+      "jaxlib": "0.12.1",
+      "jax-cuda13-plugin": "0.12.1",
+      "mujoco": "4.1.0",
+      "mujoco-mjx": "4.1.0",
+      "dm-control": "1.0.53",
+      "warp-lang": "1.19.0"
+    },
+    "backend": "gpu",
+    "devices": [
+      "gpu:NVIDIA GeForce RTX 4070 Ti"
+    ],
+    "model": {
+      "nq": 80,
+      "nv": 79,
+      "nu": 38,
+      "nbody": 62,
+      "njnt": 74,
+      "ngeom": 290,
+      "ntendon": 8,
+      "nmesh": 162,
+      "timestep_s": 0.005,
+      "total_mass_kg": 10.240944392383923,
+      "solver": "mjSOL_NEWTON",
+      "iterations": 100,
+      "ls_iterations": 50,
+      "cone": "mjCONE_PYRAMIDAL",
+      "integrator": "mjINT_EULER"
+    },
+    "mujoco_c_single_thread_steps_per_s": 11565.257439273206,
+    "python": "3.12.16",
+    "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "cpu_count": 24,
+    "nvidia_smi": "NVIDIA GeForce RTX 4070 Ti, 610.88, 12282 MiB"
+  },
+  "results": [
+    {
+      "batch": 2048,
+      "ok": true,
+      "steps_per_s": 153460.09916713933,
+      "realtime_factor": 767.3004958356967,
+      "compile_s": 3.476271307999923,
+      "wall_s": 6.672744287000114,
+      "peak_mem_mb": 2146.779296875,
+      "mem_limit_mb": 9212.0,
+      "diverged_fraction": 0.0,
+      "total_s": 16.018991946999904
+    },
+    {
+      "batch": 4096,
+      "ok": true,
+      "steps_per_s": 186850.71967148056,
+      "realtime_factor": 934.2535983574028,
+      "compile_s": 4.472995446999903,
+      "wall_s": 10.9606214180003,
+      "peak_mem_mb": 4064.853759765625,
+      "mem_limit_mb": 9212.0,
+      "diverged_fraction": 0.0,
+      "total_s": 20.899653413000124
+    },
+    {
+      "batch": 8192,
+      "ok": false,
+      "error": "    return x.block_until_ready() |            ^^^^^^^^^^^^^^^^^^^^^ | jax.errors.JaxRuntimeError: UNKNOWN: FFI callback error: RuntimeError: Graph creation error: Warp CUDA error 600: device not ready (in function wp_cuda_graph_create_exec, /builds/omniverse/warp/warp/native/warp.cu:3649) [executable_name='jit_rollout']",
+      "total_s": 7.300014003000342
+    }
+  ]
+}
