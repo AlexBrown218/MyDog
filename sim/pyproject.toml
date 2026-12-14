@@ -13,6 +13,7 @@ dependencies = [
     "jax>=0.12.1; sys_platform != 'linux'",
     # MJX 的 Warp 后端（NVIDIA GPU），只在 Linux 上安装
     "mujoco-mjx[warp]>=4.1.0; sys_platform == 'linux'",
+    "pillow>=13.0.0",
 ]
 
 [tool.uv]

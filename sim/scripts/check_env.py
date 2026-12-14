@@ -23,7 +23,8 @@ import mujoco  # noqa: E402
 import numpy as np  # noqa: E402
 from mujoco import mjx  # noqa: E402
 
-from mydog_sim.dog import COLLISION_MODES, load_dm_control_dog, model_summary, settled_data  # noqa: E402
+from mydog_sim.bodies import BODIES, load_body  # noqa: E402
+from mydog_sim.dog import COLLISION_MODES, model_summary, settled_data  # noqa: E402
 
 PACKAGES = ["jax", "jaxlib", "jax-cuda13-plugin", "mujoco", "mujoco-mjx", "dm-control", "warp-lang", "numpy"]
 
@@ -41,6 +42,7 @@ def versions() -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--impl", choices=["jax", "warp"], default="jax")
+    ap.add_argument("--body", choices=BODIES, default="dog")
     ap.add_argument("--collision", choices=COLLISION_MODES, default="floor", help="碰撞模式，见 mydog_sim.dog")
     ap.add_argument("--steps", type=int, default=200, help="MuJoCo 与 MJX 对比的步数")
     args = ap.parse_args()
@@ -56,7 +58,7 @@ def main() -> int:
         print("FAIL: Linux 上 JAX 没有找到 GPU。检查 WSL 里的 nvidia-smi 和 jax-cuda13-plugin。")
         ok = False
 
-    m = load_dm_control_dog(collision=args.collision)
+    m = load_body(args.body, collision=args.collision)
     for k, v in model_summary(m).items():
         print(f"model.{k:14s} {v}")
 

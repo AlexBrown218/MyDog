@@ -1,0 +1,92 @@
+{
+  "args": {
+    "impl": "warp",
+    "body": "puppy",
+    "collision": "floor",
+    "batch_sizes": "4096,8192,16384",
+    "steps": 100,
+    "repeats": 5,
+    "iterations": null,
+    "ls_iterations": null,
+    "nacon_per_world": 64,
+    "njmax": 320,
+    "graph_mode": null,
+    "timeout": 1800,
+    "single": null
+  },
+  "env": {
+    "versions": {
+      "jax": "0.12.1",
+      "jaxlib": "0.12.1",
+      "jax-cuda13-plugin": "0.12.1",
+      "mujoco": "4.1.0",
+      "mujoco-mjx": "4.1.0",
+      "dm-control": "1.0.53",
+      "warp-lang": "1.19.0"
+    },
+    "backend": "gpu",
+    "devices": [
+      "gpu:NVIDIA GeForce RTX 4070 Ti"
+    ],
+    "model": {
+      "nq": 80,
+      "nv": 79,
+      "nu": 38,
+      "nbody": 62,
+      "njnt": 74,
+      "ngeom": 290,
+      "ntendon": 8,
+      "nmesh": 162,
+      "timestep_s": 0.005,
+      "total_mass_kg": 7.500000000000001,
+      "solver": "mjSOL_NEWTON",
+      "iterations": 100,
+      "ls_iterations": 50,
+      "cone": "mjCONE_PYRAMIDAL",
+      "integrator": "mjINT_EULER"
+    },
+    "mujoco_c_single_thread_steps_per_s": 10037.633597725748,
+    "python": "3.12.16",
+    "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "cpu_count": 24,
+    "nvidia_smi": "NVIDIA GeForce RTX 4070 Ti, 610.88, 12282 MiB"
+  },
+  "results": [
+    {
+      "batch": 4096,
+      "ok": true,
+      "steps_per_s": 201774.14611586538,
+      "realtime_factor": 1008.870730579327,
+      "compile_s": 3.595312391000334,
+      "wall_s": 10.149962417999632,
+      "peak_mem_mb": 2077.22900390625,
+      "mem_limit_mb": 9212.0,
+      "diverged_fraction": 0.0,
+      "total_s": 18.193377073000192
+    },
+    {
+      "batch": 8192,
+      "ok": true,
+      "steps_per_s": 232478.20973339982,
+      "realtime_factor": 1162.391048666999,
+      "compile_s": 5.546586166999987,
+      "wall_s": 17.618855568000072,
+      "peak_mem_mb": 3950.85400390625,
+      "mem_limit_mb": 9212.0,
+      "diverged_fraction": 0.0,
+      "total_s": 28.292112849999285
+    },
+    {
+      "batch": 16384,
+      "ok": true,
+      "steps_per_s": 241445.74059724784,
+      "realtime_factor": 1207.2287029862393,
+      "compile_s": 9.164202800000567,
+      "wall_s": 33.928948093000145,
+      "peak_mem_mb": 7887.697998046875,
+      "mem_limit_mb": 9212.0,
+      "diverged_fraction": 0.0,
+      "total_s": 48.29673838300005
+    }
+  ]
+}

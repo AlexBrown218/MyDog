@@ -3,6 +3,7 @@
 - 日期：2026-12-14
 - PR：#29
 - 相关假设：A15（见 [assumptions.md](../assumptions.md)）
+- 后续：本报告用的是 dm_control 成年犬。换成幼崽参考身体后的基准见 [issue-3 报告](issue-3-reference-body.md)：幼崽自碰撞更多，速度慢 12–28%，原版碰撞的推荐并行数也不同。
 
 ## 问题
 

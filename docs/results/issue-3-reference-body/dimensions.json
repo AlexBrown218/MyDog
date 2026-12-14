@@ -1,0 +1,28 @@
+{
+  "scale": 0.5392616097090911,
+  "head_scale": 1.15,
+  "big_motor_kg": 0.11129411764705882,
+  "small_motor_kg": 0.012,
+  "adult": {
+    "withers_height": 0.5563162565231323,
+    "length_overall": 1.204379916191101,
+    "length_without_tail": 1.0286250114440918,
+    "trunk_length": 0.8595024347305298,
+    "head_length": 0.2134450078010559,
+    "head_height": 0.2163686752319336,
+    "head_width": 0.1933175027370453,
+    "head_length_to_withers": 0.38367566163722305,
+    "total_mass_kg": 10.240944392383923
+  },
+  "puppy": {
+    "withers_height": 0.30000001192092896,
+    "length_overall": 0.6596951484680176,
+    "length_without_tail": 0.5649172067642212,
+    "trunk_length": 0.4618735909461975,
+    "head_length": 0.12914416193962097,
+    "head_height": 0.13361701369285583,
+    "head_width": 0.11924362182617188,
+    "head_length_to_withers": 0.4304805226929775,
+    "total_mass_kg": 7.500000000000001
+  }
+}

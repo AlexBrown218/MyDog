@@ -11,3 +11,4 @@
 | Issue | 报告 | 一句话结论 |
 | --- | --- | --- |
 | #2 | [issue-2-sim-env.md](issue-2-sim-env.md) | WSL2 + MJX 环境可用；用 warp 后端，4,096–8,192 个并行环境，每秒约 19–27 万步 |
+| #3 | [issue-3-reference-body.md](issue-3-reference-body.md) | 幼崽参考身体：肩高 30 cm、7.5 kg、全长 66 cm；质量集中在躯干和腿近端；腿身比例仍是猎犬的，待 #20 修正 |

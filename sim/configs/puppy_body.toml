@@ -1,0 +1,61 @@
+# 幼崽参考身体（#3）的参数。
+#
+# 每个数字都注明来源：项目定义、设计文档，或 docs/assumptions.md 里的假设编号。
+# 改这里的数字后重新运行 scripts/build_reference_body.py，并在结果报告里说明。
+
+[target]
+# 项目定义（CLAUDE.md 约束表）。肩高的量法见 mydog_sim.puppy.withers_height。
+withers_height_m = 0.30
+# 头和下颌在整体缩放之后再放大的倍数。A16：没有直接的生物学数据，
+# 主要出于设计考虑（"头大眼大，容易装眼球"），由 #9 眼球台架和 #20 幼犬视频验证。
+head_scale = 1.15
+
+[mass_budget]
+# 设计文档的重量预算，合计 7.5 kg（A2，由 #8 验证）。单位 kg。
+motors_drivers = 2.0
+frame = 1.5
+fur_foam_skin = 1.2
+battery = 1.0
+cooling_water = 0.6
+compute_sensors = 0.5
+seals_other = 0.7
+
+# 每类质量怎么分到身体各区域（区域定义见 mydog_sim.puppy.REGIONS）。
+# 区域内部再按成年犬模型各部位的质量比例分给具体的 body。
+# 以下布置都属于 A17（部件布置），由 #8 BOM 和 #23 第一版整机修正。
+
+[allocation.motors_drivers]
+# 按设计文档"电机分配"的精简方案（26 个）：大关节无刷 17 个，小电机 9 个。
+# 小电机按每个约 12 g 估计（N20 级减速电机加编码器）；大电机平分剩余的预算。
+# 膝、踝电机上移到大腿根部或躯干（A8），所以腿的电机全部放在近端区域。
+rule = "motors"
+small_motor_kg = 0.012
+big = { hindleg_prox = 6, foreleg_prox = 6, torso = 1, lumbar = 1, neck = 3 }
+small = { head = 7, tail = 2 }  # 头：嘴 1、耳 2、眼睑 1、眼球 3；尾根 2
+
+[allocation.frame]
+# 骨架和结构件跟着身体走：按成年犬模型的质量分布分配。
+rule = "adult_mass"
+
+[allocation.fur_foam_skin]
+# 毛皮、泡棉和外皮覆盖体表：按成年犬各部位质量的 2/3 次方（体表面积的近似）分配。
+rule = "surface"
+
+[allocation.battery]
+# 磷酸铁锂电池放在躯干的阻燃隔舱里，靠近肚子上的无线充电线圈。
+rule = "regions"
+regions = { torso = 1.0 }
+
+[allocation.cooling_water]
+# "肺"风道从鼻子进、从嘴出：水箱、蒸发网和风扇在躯干，风道经过颈部到头。
+rule = "regions"
+regions = { torso = 0.45, neck = 0.05, head = 0.10 }
+
+[allocation.compute_sensors]
+# 主控、脑干单片机、IMU 在躯干；眼球相机、麦克风、扬声器在头部。
+rule = "regions"
+regions = { torso = 0.30, head = 0.20 }
+
+[allocation.seals_other]
+# 密封件和其他零碎跟着各模块走，近似按成年犬模型的质量分布分配。
+rule = "adult_mass"

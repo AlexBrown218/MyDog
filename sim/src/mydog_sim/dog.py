@@ -1,10 +1,11 @@
 """dm_control 犬模型的加载和概况工具。
 
-这里只加载 dm_control 原版（成年犬）模型，供环境检查和基准测试使用。
-缩放到三个月金毛幼崽的参考身体由 #3 完成。
+这里加载 dm_control 原版（成年犬）模型。缩放成三个月金毛幼崽的参考身体见 mydog_sim.puppy。
 """
 
 from __future__ import annotations
+
+import re
 
 import mujoco
 import numpy as np
@@ -27,17 +28,47 @@ def load_dm_control_dog(
       "floor" 只保留身体与地面的碰撞，去掉自碰撞和牙齿碰撞体（约 80 对候选）。
               这是步态训练常用的简化；它是否足够，见 docs/assumptions.md 的 A15。
     """
-    if collision not in COLLISION_MODES:
-        raise ValueError(f"collision must be one of {COLLISION_MODES}, got {collision!r}")
+    _check_collision_mode(collision)
+    xml, assets = _dog_xml_and_assets(floor_size, remove_ball)
+    m = mujoco.MjModel.from_xml_string(xml, assets)
+    apply_collision_mode(m, collision)
+    return m
+
+
+def dm_control_dog_spec(floor_size: float = 10, remove_ball: bool = True) -> mujoco.MjSpec:
+    """以 MjSpec 形式载入 dm_control 犬模型，供程序化修改（如 #3 的缩放）。
+
+    MjSpec 解析 <include> 时不会去资源字典里找文件，所以先把 include 的内容展开进 XML。
+    """
+    xml, assets = _dog_xml_and_assets(floor_size, remove_ball)
+
+    def inline(mx: re.Match) -> str:
+        inner = assets[mx.group(1)].decode()
+        return re.search(r"<mujoco[^>]*>(.*)</mujoco>", inner, re.S).group(1)
+
+    xml = re.sub(r'<include file="([^"]+)"\s*/>', inline, xml)
+    return mujoco.MjSpec.from_string(xml, assets=assets)
+
+
+def _dog_xml_and_assets(floor_size: float, remove_ball: bool) -> tuple[str, dict]:
     from dm_control.suite import dog  # 延迟导入：dm_control 导入较慢
 
     xml, assets = dog.get_model_and_assets(floor_size=floor_size, remove_ball=remove_ball)
     if isinstance(xml, bytes):
         xml = xml.decode()
-    m = mujoco.MjModel.from_xml_string(xml, assets)
+    return xml, assets
+
+
+def _check_collision_mode(collision: str) -> None:
+    if collision not in COLLISION_MODES:
+        raise ValueError(f"collision must be one of {COLLISION_MODES}, got {collision!r}")
+
+
+def apply_collision_mode(m: mujoco.MjModel, collision: str) -> None:
+    """按碰撞模式修改已编译的模型（就地修改）。"full" 不做改动。"""
+    _check_collision_mode(collision)
     if collision == "floor":
         _floor_only_collisions(m)
-    return m
 
 
 def _floor_only_collisions(m: mujoco.MjModel) -> None:
