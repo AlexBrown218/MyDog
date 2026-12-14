@@ -1,14 +1,17 @@
-"""生成幼崽参考身体（#3），导出关节表、质量表、尺寸和对比图。
+"""生成幼崽参考身体（#3），导出关节表、质量表、尺寸和渲染图。
+
+形状系数先用 scripts/fit_puppy_shape.py 拟合照片比例并写进配置，再运行本脚本。
 
 用法（在 sim/ 目录下）：
     uv run python scripts/build_reference_body.py            # 导出表格和模型文件
-    uv run python scripts/build_reference_body.py --render   # 另外渲染对比图（需要能离屏渲染）
+    uv run python scripts/build_reference_body.py --render   # 另外渲染图片（需要能离屏渲染）
 
 输出：
     docs/results/issue-3-reference-body/joints.csv       关节表
     docs/results/issue-3-reference-body/masses.csv       各 body 质量及构成
-    docs/results/issue-3-reference-body/dimensions.json  成年犬与幼崽的外形尺寸
-    docs/results/issue-3-reference-body/compare.png      对比图（--render）
+    docs/results/issue-3-reference-body/dimensions.json  成年犬、幼崽和照片目标的比例
+    docs/results/issue-3-reference-body/compare.png      侧面对比：成年犬 / 同比例幼崽 / 放大到同肩高的幼崽（--render）
+    docs/results/issue-3-reference-body/views.png        幼崽三个角度：侧面、正面、斜前方（--render）
     sim/outputs/models/puppy_reference/puppy_reference.xml  可单独载入的模型文件（不提交）
 """
 
@@ -23,7 +26,7 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-from mydog_sim.puppy import body_dimensions, build_puppy, joint_table, mass_table, motor_masses
+from mydog_sim.puppy import REPORT_METRICS, body_dimensions, build_puppy, joint_table, mass_table, motor_masses
 
 SIM_DIR = Path(__file__).resolve().parents[1]
 RESULTS_DIR = SIM_DIR.parent / "docs" / "results" / "issue-3-reference-body"
@@ -41,11 +44,28 @@ def export_model(build) -> Path:
     """写出可单独载入的 XML，并复制 dm_control 的网格资源。"""
     import dm_control.suite
 
+    from PIL import Image
+
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
     src = Path(dm_control.suite.__file__).parent / "dog_assets"
     shutil.copytree(src, MODEL_DIR / "dog_assets", dirs_exist_ok=True)
+    # XML 不能内联贴图数据：把生成的贴图（金色毛皮、耳朵毛发）存成 PNG，XML 里按文件引用
+    spec = build.spec.copy()
+    extra = {}
+    for tex in spec.textures:
+        if not len(tex.data):
+            continue
+        w, h, c = tex.width, tex.height, tex.nchannel
+        fname = f"puppy_{tex.name}.png"
+        png = MODEL_DIR / "dog_assets" / fname
+        Image.fromarray(np.frombuffer(bytes(tex.data), np.uint8).reshape(h, w, c)).save(png)
+        tex.data = b""
+        tex.width = tex.height = 0
+        tex.file = fname
+        extra[fname] = png.read_bytes()
+    spec.assets = {**spec.assets, **extra}  # to_xml 会先编译校验
     path = MODEL_DIR / "puppy_reference.xml"
-    path.write_text(build.spec.to_xml(), encoding="utf-8")
+    path.write_text(spec.to_xml(), encoding="utf-8")
     # 确认能单独载入，且和直接构建的模型一致（XML 里的数字有舍入，按舍入精度比较）
     m, ref = mujoco.MjModel.from_xml_path(str(path)), build.model
     checks = {
@@ -59,65 +79,81 @@ def export_model(build) -> Path:
     return path
 
 
-FOVY_DEG = 10.0  # 长焦：近似正交投影，透视变形很小
-
-
-def render_side(m: mujoco.MjModel, lookat_z: float, extent_m: float, width: int, height: int) -> np.ndarray:
-    """侧视图：extent_m 是画面中心所在竖直平面上的可见高度（米）。"""
-    m.vis.global_.fovy = FOVY_DEG
+def render(m: mujoco.MjModel, lookat, azimuth: float, elevation: float, extent_m: float,
+           width: int = 640, height: int = 480, fovy: float = 10.0) -> np.ndarray:
+    """extent_m 是画面中心所在平面上的可见高度（米）。fovy 小时近似正交投影。"""
+    m.vis.global_.fovy = fovy
     d = mujoco.MjData(m)
     mujoco.mj_forward(m, d)
     cam = mujoco.MjvCamera()
     cam.type = mujoco.mjtCamera.mjCAMERA_FREE
-    cam.lookat[:] = [-0.12 * extent_m, 0.0, lookat_z]
-    cam.azimuth, cam.elevation = 90.0, 0.0
-    cam.distance = extent_m / (2 * np.tan(np.radians(FOVY_DEG / 2)))
+    cam.lookat[:] = lookat
+    cam.azimuth, cam.elevation = azimuth, elevation
+    cam.distance = extent_m / (2 * np.tan(np.radians(fovy / 2)))
     with mujoco.Renderer(m, height, width) as r:
         r.update_scene(d, camera=cam)
         return r.render()
 
 
-def render_compare(adult: mujoco.MjModel, puppy: mujoco.MjModel, scale: float, dims: dict, out: Path) -> None:
+def label(img: np.ndarray, text: str):
     from PIL import Image, ImageDraw
 
-    w, h = 640, 480
-    extent = 0.95  # 成年犬画面的竖直范围（米）
+    im = Image.fromarray(img)
+    dr = ImageDraw.Draw(im)
+    dr.rectangle([(6, 6), (10 + 7 * len(text), 24)], fill="white")
+    dr.text((8, 8), text, fill="black")
+    return im
+
+
+def render_compare(adult, puppy, scale: float, h_adult: float, out: Path) -> None:
+    from PIL import Image, ImageDraw
+
+    w, h, ext = 640, 480, 0.95
+    z0 = ext / 2 - 0.02
     panels = [
-        (render_side(adult, extent / 2 - 0.02, extent, w, h), extent,
-         f"adult dm_control dog, withers {dims['adult']['withers_height'] * 100:.1f} cm"),
-        (render_side(puppy, extent / 2 - 0.02, extent, w, h), extent,
-         f"puppy, same scale, withers {dims['puppy']['withers_height'] * 100:.1f} cm"),
-        (render_side(puppy, (extent / 2 - 0.02) * scale, extent * scale, w, h), extent * scale,
+        (render(adult, [-0.12 * ext, 0, z0], 90, 0, ext, w, h), ext, z0, h_adult, f"adult dm_control dog, withers {h_adult * 100:.1f} cm"),
+        (render(puppy, [-0.12 * ext, 0, z0], 90, 0, ext, w, h), ext, z0, 0.30, "puppy, same scale, withers 30.0 cm"),
+        (render(puppy, [-0.12 * ext * scale, 0, z0 * scale], 90, 0, ext * scale, w, h), ext * scale, z0 * scale, 0.30,
          "puppy enlarged to adult withers height (proportions)"),
     ]
     canvas = Image.new("RGB", (w * len(panels), h), "white")
-    draw = ImageDraw.Draw(canvas)
-    for i, (img, ext, label) in enumerate(panels):
-        canvas.paste(Image.fromarray(img), (i * w, 0))
-        lookat_z = ext / 2 - 0.02 * ext / extent
-        who = "adult" if i == 0 else "puppy"
-        z = dims[who]["withers_height"]
-        y = int(h / 2 - (z - lookat_z) / ext * h)
-        draw.line([(i * w, y), ((i + 1) * w - 1, y)], fill=(220, 40, 40), width=1)
-        draw.rectangle([(i * w + 6, 6), (i * w + 8 + 7 * len(label), 24)], fill="white")
-        draw.text((i * w + 8, 8), label, fill="black")
-    out.parent.mkdir(parents=True, exist_ok=True)
+    dr = ImageDraw.Draw(canvas)
+    for i, (img, e, lz, wh, text) in enumerate(panels):
+        canvas.paste(label(img, text), (i * w, 0))
+        y = int(h / 2 - (wh - lz) / e * h)
+        dr.line([(i * w, y), ((i + 1) * w - 1, y)], fill=(220, 40, 40), width=1)
+    canvas.save(out)
+
+
+def render_views(puppy, out: Path) -> None:
+    from PIL import Image
+
+    w, h = 640, 480
+    views = [
+        (render(puppy, [0.02, 0, 0.19], 90, -5, 0.46, w, h, fovy=25), "side"),
+        (render(puppy, [0.0, 0, 0.23], 180, -8, 0.48, w, h, fovy=25), "front"),
+        (render(puppy, [0.08, 0, 0.24], 140, -22, 0.30, w, h, fovy=25), "three-quarter, head"),
+    ]
+    canvas = Image.new("RGB", (w * len(views), h), "white")
+    for i, (img, text) in enumerate(views):
+        canvas.paste(label(img, text), (i * w, 0))
     canvas.save(out)
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--render", action="store_true", help="渲染对比图")
+    ap.add_argument("--render", action="store_true", help="渲染对比图和多角度图")
     args = ap.parse_args()
 
     b = build_puppy()
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
 
-    dims = {"adult": body_dimensions(b.adult), "puppy": body_dimensions(b.model)}
+    dims = {"adult": body_dimensions(b.adult, b.base), "puppy": body_dimensions(b.model, b.base)}
     big, small = motor_masses(b.config)
     summary = {
         "scale": b.scale,
-        "head_scale": b.head_scale,
+        "shape": b.params,
+        "photo_targets": b.config["photo_targets"],
         "big_motor_kg": big,
         "small_motor_kg": small,
         **dims,
@@ -127,15 +163,19 @@ def main() -> None:
     write_csv(RESULTS_DIR / "masses.csv", mass_table(b))
     path = export_model(b)
 
-    print(f"scale {b.scale:.4f}, head scale {b.head_scale}")
-    for k in dims["adult"]:
-        print(f"{k:24s} adult {dims['adult'][k]:8.4f}  puppy {dims['puppy'][k]:8.4f}")
+    print(f"overall scale {b.scale:.4f}")
+    print(f"{'':22s} {'adult':>8s} {'puppy':>8s} {'target':>8s}")
+    print(f"{'withers_height (m)':22s} {dims['adult']['withers_height_m']:8.3f} {dims['puppy']['withers_height_m']:8.3f}")
+    for k in REPORT_METRICS:
+        t = b.config["photo_targets"].get(k)
+        print(f"{k:22s} {dims['adult'][k + '_ratio']:8.3f} {dims['puppy'][k + '_ratio']:8.3f} {'' if t is None else f'{t:8.3f}'}")
+    print(f"{'total mass (kg)':22s} {dims['adult']['total_mass_kg']:8.3f} {dims['puppy']['total_mass_kg']:8.3f}")
     print(f"wrote {RESULTS_DIR} and {path}")
 
     if args.render:
-        out = RESULTS_DIR / "compare.png"
-        render_compare(b.adult, b.model, b.scale, dims, out)
-        print(f"rendered {out}")
+        render_compare(b.adult, b.model, b.scale, dims["adult"]["withers_height_m"], RESULTS_DIR / "compare.png")
+        render_views(b.model, RESULTS_DIR / "views.png")
+        print(f"rendered {RESULTS_DIR / 'compare.png'} and views.png")
 
 
 if __name__ == "__main__":

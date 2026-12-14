@@ -3,7 +3,7 @@
     "impl": "jax",
     "body": "puppy",
     "collision": "floor",
-    "batch_sizes": "1024,2048,4096",
+    "batch_sizes": "2048",
     "steps": 100,
     "repeats": 5,
     "iterations": null,
@@ -34,7 +34,7 @@
       "nu": 38,
       "nbody": 62,
       "njnt": 74,
-      "ngeom": 290,
+      "ngeom": 293,
       "ntendon": 8,
       "nmesh": 162,
       "timestep_s": 0.005,
@@ -45,7 +45,7 @@
       "cone": "mjCONE_PYRAMIDAL",
       "integrator": "mjINT_EULER"
     },
-    "mujoco_c_single_thread_steps_per_s": 10423.641766019955,
+    "mujoco_c_single_thread_steps_per_s": 13566.274864689574,
     "python": "3.12.16",
     "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
     "cpu_count": 24,
@@ -53,40 +53,16 @@
   },
   "results": [
     {
-      "batch": 1024,
-      "ok": true,
-      "steps_per_s": 25658.338094521296,
-      "realtime_factor": 128.2916904726065,
-      "compile_s": 48.71835961499983,
-      "wall_s": 19.954526988999532,
-      "peak_mem_mb": 1025.999267578125,
-      "mem_limit_mb": 9212.0,
-      "diverged_fraction": 0.0,
-      "total_s": 72.8273351480002
-    },
-    {
       "batch": 2048,
       "ok": true,
-      "steps_per_s": 26754.905152079413,
-      "realtime_factor": 133.77452576039707,
-      "compile_s": 67.78121444699991,
-      "wall_s": 38.27335563999986,
-      "peak_mem_mb": 2006.171875,
+      "steps_per_s": 30057.836867303926,
+      "realtime_factor": 150.28918433651964,
+      "compile_s": 61.23229564900066,
+      "wall_s": 34.06765445300152,
+      "peak_mem_mb": 2026.5625,
       "mem_limit_mb": 9212.0,
       "diverged_fraction": 0.0,
-      "total_s": 111.08171463300005
-    },
-    {
-      "batch": 4096,
-      "ok": true,
-      "steps_per_s": 22570.987434584757,
-      "realtime_factor": 112.85493717292378,
-      "compile_s": 85.19713129800039,
-      "wall_s": 90.73595056199974,
-      "peak_mem_mb": 3841.03125,
-      "mem_limit_mb": 9212.0,
-      "diverged_fraction": 0.0,
-      "total_s": 181.00411368700043
+      "total_s": 99.61913494999862
     }
   ]
 }

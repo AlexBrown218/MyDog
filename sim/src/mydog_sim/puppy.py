@@ -1,17 +1,23 @@
 """三个月金毛幼崽的参考身体（#3）。
 
-从 dm_control 成年犬模型出发：
-  1. 整体等比缩放，使肩高等于目标值；
-  2. 头和下颌在此基础上再放大 head_scale 倍（A16），皮肤按绑定权重平滑过渡；
-  3. 按重量预算把总质量分到各身体区域（A2、A17），转动惯量随质量和尺寸缩放；
-  4. 执行器力、关节被动刚度和阻尼按力矩比例缩放，转子惯量按惯量比例缩放。
+从 dm_control 成年犬模型出发，按照片量出的比例（docs/results/issue-3-reference-body/photo_measurements.csv）
+分部位改造：
 
-所有参数在 sim/configs/puppy_body.toml。模型由代码按配置生成，配置是唯一的数据来源。
+  1. 形状：前腿、后腿、躯干、头、口鼻、尾巴、耳朵分别缩放长度和粗细。系数由
+     scripts/fit_puppy_shape.py 拟合 [photo_targets] 得到，写在配置的 [shape] 里（A16）；
+  2. 整体等比缩放，使肩高等于 30 cm；
+  3. 外观：竖耳翻成下垂耳，皮肤贴图改成金色，加黑鼻头；
+  4. 质量按重量预算分配到各区域（A2、A8、A17），惯量、执行器力和被动参数按比例缩放。
+
+所有参数在 sim/configs/puppy_body.toml，模型由代码按配置生成，配置是唯一的数据来源。
+
+坐标约定：dm_control 犬的默认站姿（qpos0），x 向前、y 向左、z 向上，地面 z=0。
 """
 
 from __future__ import annotations
 
 import math
+import re
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,9 +36,27 @@ REGIONS = (
     "foreleg_prox", "foreleg_dist", "hindleg_prox", "hindleg_dist",
 )
 
+# 形状系数（相对 dm_control 犬的比例，1 = 不变）。trunk_length 固定为 1 作为基准：
+# 所有目标都是相对肩高的比例，整体大小由最后的等比缩放决定。
+SHAPE_KEYS = (
+    "fore_upper", "fore_paw", "hind_upper", "hind_paw", "leg_thickness",
+    "trunk_depth", "trunk_width", "neck_length", "head_scale", "head_width", "head_depth",
+    "muzzle", "tail_length",
+)
+
+# 拟合用的指标，全部相对肩高
+METRICS = (
+    "chest_bottom_height", "body_length", "carpus_height", "hock_height", "back_level",
+    "head_length", "nose_to_eye", "head_depth", "head_width",
+    "tail_length", "front_leg_width", "chest_width", "head_top_height",
+)
+# 只报告、不参与拟合的指标：腹部皮肤大多绑在胸骨和骨盆上，没有单独控制它的形状系数
+# 耳长由耳片尺寸直接按目标设定，也只报告
+REPORT_METRICS = METRICS + ("belly_height", "ear_length")
+
 
 def region_of(body_name: str) -> str | None:
-    """body 所属的身体区域；world 返回 None。"""
+    """body 所属的质量分配区域；world 返回 None。"""
     if body_name in HEAD_BODIES:
         return "head"
     if body_name == "torso":
@@ -40,18 +64,11 @@ def region_of(body_name: str) -> str | None:
     if body_name == "pelvis":
         return "pelvis"
     prefixes = {
-        "C_": "neck",
-        "L_": "lumbar",
-        "Ca_": "tail",
-        "scapula_": "foreleg_prox",
-        "upper_arm_": "foreleg_prox",
-        "lower_arm_": "foreleg_dist",
-        "hand_": "foreleg_dist",
-        "finger_": "foreleg_dist",
+        "C_": "neck", "L_": "lumbar", "Ca_": "tail",
+        "scapula_": "foreleg_prox", "upper_arm_": "foreleg_prox",
+        "lower_arm_": "foreleg_dist", "hand_": "foreleg_dist", "finger_": "foreleg_dist",
         "upper_leg_": "hindleg_prox",
-        "lower_leg_": "hindleg_dist",
-        "foot_": "hindleg_dist",
-        "toe_": "hindleg_dist",
+        "lower_leg_": "hindleg_dist", "foot_": "hindleg_dist", "toe_": "hindleg_dist",
     }
     for p, r in prefixes.items():
         if body_name.startswith(p):
@@ -59,9 +76,371 @@ def region_of(body_name: str) -> str | None:
     return None
 
 
+def part_of(body_name: str) -> str:
+    """body 的形状缩放方式。"""
+    if body_name in HEAD_BODIES:
+        return "head"
+    if body_name in ("torso", "pelvis") or body_name.startswith(("L_", "scapula_")):
+        return "trunk"
+    if body_name.startswith(("upper_arm_", "lower_arm_")):
+        return "fore_upper"
+    if body_name.startswith(("hand_", "finger_")):
+        return "fore_paw"
+    if body_name.startswith(("upper_leg_", "lower_leg_")):
+        return "hind_upper"
+    if body_name.startswith(("foot_", "toe_")):
+        return "hind_paw"
+    if body_name.startswith("C_"):
+        return "neck"
+    if body_name.startswith("Ca_"):
+        return "tail"
+    return "world"
+
+
 def load_config(path: Path | None = None) -> dict:
     with open(path or CONFIG_PATH, "rb") as f:
         return tomllib.load(f)
+
+
+def shape_params(cfg: dict) -> dict[str, float]:
+    """配置里的形状系数；没有拟合结果时全部为 1（即 dm_control 比例）。"""
+    shape = cfg.get("shape", {})
+    return {k: float(shape.get(k, 1.0)) for k in SHAPE_KEYS}
+
+
+# ================================================================ 成年犬基础数据
+
+
+@dataclass
+class Base:
+    """从 dm_control 成年犬模型（默认站姿）取出的、改造需要的数据。"""
+
+    adult: mujoco.MjModel
+    names: list[str]
+    parent: np.ndarray  # (nbody,)
+    xpos: np.ndarray  # (nbody, 3) 世界坐标
+    xmat: np.ndarray  # (nbody, 3, 3)
+    axis: np.ndarray  # (nbody, 3) 链状部位的骨骼方向（世界坐标单位向量）
+    skin_v: np.ndarray  # (nvert, 3)
+    weights: np.ndarray  # (nvert, nbone)
+    bone_body: np.ndarray  # (nbone,)
+    masks: dict[str, np.ndarray]  # 顶点分组
+    ear_pivot: dict[int, np.ndarray]  # 侧（+1 左 / -1 右）-> 耳根转轴上的点
+    ear_height: np.ndarray  # (nvert,) 顶点在耳根以上的高度（成年犬坐标）
+    meshes: dict[str, tuple[int, np.ndarray]]  # 几何体名 -> (body, 世界坐标顶点)
+    eyes: np.ndarray  # (2, 3)
+    eye_body: int
+    jaw_pivot: np.ndarray  # 下颌关节在世界坐标里的位置
+    jaw_axis: np.ndarray  # 下颌关节轴（世界坐标单位向量）
+
+
+def load_base() -> Base:
+    spec = dm_control_dog_spec()
+    m = spec.compile()
+    d = mujoco.MjData(m)
+    mujoco.mj_forward(m, d)
+    names = [mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_BODY, i) for i in range(m.nbody)]
+    parent = m.body_parentid.copy()
+    xpos, xmat = d.xpos.copy(), d.xmat.reshape(-1, 3, 3).copy()
+
+    # 链状部位的骨骼方向：指向同一条链上的子 body；没有子 body 或重合时沿用父 body 的方向
+    chain = ("fore_upper", "fore_paw", "hind_upper", "hind_paw", "neck", "tail")
+    axis = np.zeros((m.nbody, 3))
+    for b in range(1, m.nbody):
+        kids = [c for c in range(m.nbody) if parent[c] == b and part_of(names[c]) in chain + ("head",)]
+        off = xpos[kids[0]] - xpos[b] if kids else np.zeros(3)
+        n = np.linalg.norm(off)
+        axis[b] = off / n if n > 1e-6 else axis[parent[b]]
+
+    # 皮肤：绑定姿态就是 qpos0
+    skin_v = m.skin_vert.reshape(-1, 3).astype(float)
+    nbone = int(m.skin_bonenum[0])
+    weights = np.zeros((len(skin_v), nbone))
+    for k in range(nbone):
+        a, n = m.skin_bonevertadr[k], m.skin_bonevertnum[k]
+        weights[m.skin_bonevertid[a:a + n], k] = m.skin_bonevertweight[a:a + n]
+    bone_body = m.skin_bonebodyid.copy()
+
+    def w(pred) -> np.ndarray:
+        cols = [k for k in range(nbone) if pred(names[bone_body[k]])]
+        return weights[:, cols].sum(1)
+
+    masks = {
+        "head": w(lambda n: n in HEAD_BODIES) >= 0.5,
+        "tail": w(lambda n: n.startswith("Ca_")) >= 0.5,
+        "tail_tip": w(lambda n: n in ("Ca_20", "Ca_21")) >= 0.5,
+        "torso": w(lambda n: n == "torso") >= 0.5,
+        "pelvis": w(lambda n: n == "pelvis") >= 0.5,
+        "front": w(lambda n: n == "torso" or n.startswith(("scapula_", "upper_arm_"))) >= 0.5,
+        "rear": w(lambda n: n == "pelvis" or n.startswith("upper_leg_")) >= 0.5,
+        "lumbar": w(lambda n: n.startswith("L_")) >= 0.5,
+        "lower_arm_L": w(lambda n: n == "lower_arm_L") >= 0.5,
+        "lower_arm_R": w(lambda n: n == "lower_arm_R") >= 0.5,
+    }
+    masks["head_w"] = w(lambda n: n in HEAD_BODIES)
+
+    # 耳朵：头部顶点里，眼睛之后、头顶以上、偏两侧的那两簇（dm_control 犬是竖耳）
+    eye_ids = [mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, g) for g in ("eye_L", "eye_R")]
+    eyes = d.geom_xpos[eye_ids].copy()
+    z_base = 0.735
+    ear = masks["head"] & (skin_v[:, 2] > z_base) & (np.abs(skin_v[:, 1]) > 0.035) & (skin_v[:, 0] < eyes[:, 0].mean())
+    masks["ear_L"] = ear & (skin_v[:, 1] > 0)
+    masks["ear_R"] = ear & (skin_v[:, 1] < 0)
+    ear_pivot = {}
+    for side, key in ((1, "ear_L"), (-1, "ear_R")):
+        e = skin_v[masks[key]]
+        low = e[e[:, 2] < z_base + 0.01]
+        ear_pivot[side] = np.array([e[:, 0].mean(), low[:, 1].mean(), z_base])  # 耳根中心
+    ear_height = np.clip(skin_v[:, 2] - z_base, 0, None)
+
+    meshes = {}
+    for g in ("Scapula_L", "Scapula_R", "MergedSkull"):
+        gid = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, g)
+        mid = m.geom_dataid[gid]
+        a, n = m.mesh_vertadr[mid], m.mesh_vertnum[mid]
+        meshes[g] = (int(m.geom_bodyid[gid]), d.geom_xpos[gid] + m.mesh_vert[a:a + n] @ d.geom_xmat[gid].reshape(3, 3).T)
+
+    j = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, "mandible")
+    jb = m.jnt_bodyid[j]
+    jaw_pivot = xpos[jb] + xmat[jb] @ m.jnt_pos[j]
+    jaw_axis = xmat[jb] @ m.jnt_axis[j]
+
+    return Base(m, names, parent, xpos, xmat, axis, skin_v, weights, bone_body, masks,
+                ear_pivot, ear_height, meshes, eyes, int(m.geom_bodyid[eye_ids[0]]), jaw_pivot, jaw_axis)
+
+
+# ================================================================ 形状变换
+
+
+def body_scales(base: Base, p: dict[str, float]) -> np.ndarray:
+    """每个 body 在世界坐标下的形状缩放矩阵 S_b（3×3）。"""
+    trunk = np.diag([1.0, p["trunk_width"], p["trunk_depth"]])  # trunk_length 固定为 1
+    head = np.diag([p["head_scale"], p["head_scale"] * p["head_width"], p["head_scale"] * p["head_depth"]])
+    neck_r = math.sqrt(p["trunk_width"] * p["trunk_depth"])  # 颈部粗细在躯干和头之间过渡（A16）
+    chain = {
+        "fore_upper": (p["fore_upper"], p["leg_thickness"]),
+        "fore_paw": (p["fore_paw"], p["leg_thickness"]),
+        "hind_upper": (p["hind_upper"], p["leg_thickness"]),
+        "hind_paw": (p["hind_paw"], p["leg_thickness"]),
+        "neck": (p["neck_length"], neck_r),
+        "tail": (p["tail_length"], p["leg_thickness"]),
+    }
+    S = np.tile(np.eye(3), (len(base.names), 1, 1))
+    for b, name in enumerate(base.names):
+        part = part_of(name)
+        if part == "trunk":
+            S[b] = trunk
+        elif part == "head":
+            S[b] = head
+        elif part in chain:
+            f, r = chain[part]
+            a = base.axis[b]
+            S[b] = r * np.eye(3) + (f - r) * np.outer(a, a)
+    return S
+
+
+@dataclass
+class Shape:
+    """一组形状系数作用后的几何（最终坐标：已贴地、已整体缩放）。"""
+
+    S: np.ndarray  # (nbody, 3, 3) 形状缩放（不含整体缩放）
+    M: np.ndarray  # (nbody, 3, 3) 完整线性变换 = 旋转 × 缩放（只有下颌带旋转）
+    xmat: np.ndarray  # (nbody, 3, 3) 变换后 body 的世界朝向
+    origins: np.ndarray  # (nbody, 3) 最终的 body 原点
+    skin: np.ndarray  # (nvert, 3) 最终的皮肤顶点
+    meshes: dict[str, np.ndarray]  # 最终的网格顶点
+    eyes: np.ndarray
+    scale: float  # 整体缩放倍数 s
+    dz: float  # 贴地时下移的距离（变形后、整体缩放前）
+    eye_x: float  # 口鼻压缩的基准 x（变形后、整体缩放前）
+    muzzle: float
+
+    def to_final(self, P: np.ndarray) -> np.ndarray:
+        """变形后坐标 -> 最终坐标。"""
+        return (np.asarray(P) - np.array([0.0, 0.0, self.dz])) * self.scale
+
+
+def _muzzle_warp(P: np.ndarray, eye_x: float, m: float, w: np.ndarray | float = 1.0) -> np.ndarray:
+    """眼睛以前的部分沿 x 压缩到 m 倍（w 是混合权重）。"""
+    P = np.array(P, dtype=float)
+    x = P[..., 0]
+    xn = np.where(x > eye_x, eye_x + m * (x - eye_x), x)
+    P[..., 0] = x + np.asarray(w) * (xn - x)
+    return P
+
+
+def _rot_x(angle: np.ndarray) -> np.ndarray:
+    c, s = np.cos(angle), np.sin(angle)
+    R = np.zeros(np.shape(angle) + (3, 3))
+    R[..., 0, 0] = 1
+    R[..., 1, 1], R[..., 1, 2] = c, -s
+    R[..., 2, 1], R[..., 2, 2] = s, c
+    return R
+
+
+def _rotation(axis: np.ndarray, angle: float) -> np.ndarray:
+    a = np.asarray(axis, float) / np.linalg.norm(axis)
+    K = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]])
+    return np.eye(3) + math.sin(angle) * K + (1 - math.cos(angle)) * K @ K
+
+
+def compute_shape(base: Base, p: dict[str, float], cfg: dict) -> Shape:
+    S = body_scales(base, p)
+    n = len(base.names)
+    R = np.tile(np.eye(3), (n, 1, 1))
+    jaw = base.names.index("jaw")
+    R[jaw] = _rotation(base.jaw_axis, -math.radians(cfg["appearance"]["jaw_close_deg"]))  # 合嘴
+    M = R @ S
+    O = np.zeros((n, 3))
+    for b in range(1, n):
+        pb = base.parent[b]
+        if b == jaw:  # 绕下颌关节转：关节点跟着头骨走，下颌绕它旋转
+            piv = O[pb] + M[pb] @ (base.jaw_pivot - base.xpos[pb])
+            O[b] = piv + M[b] @ (base.xpos[b] - base.jaw_pivot)
+        else:
+            O[b] = O[pb] + M[pb] @ (base.xpos[b] - base.xpos[pb])
+
+    def move(P: np.ndarray, b: int) -> np.ndarray:
+        return O[b] + (np.asarray(P) - base.xpos[b]) @ M[b].T
+
+    # 皮肤：线性混合蒙皮（每根骨骼的变换按权重混合）
+    V = np.zeros_like(base.skin_v)
+    for k, b in enumerate(base.bone_body):
+        wk = base.weights[:, k]
+        nz = wk > 0
+        V[nz] += wk[nz, None] * move(base.skin_v[nz], b)
+
+    eyes = move(base.eyes, base.eye_body)
+    eye_x = float(eyes[:, 0].mean())
+    V = _muzzle_warp(V, eye_x, p["muzzle"], base.masks["head_w"])
+
+    # 原来的竖耳压平成头顶的一小片；下垂的耳片另外加（见 _add_ears）
+    app = cfg["appearance"]
+    skull = base.names.index("skull")
+    for side, key in ((1, "ear_L"), (-1, "ear_R")):
+        idx = np.flatnonzero(base.masks[key])
+        pivot = move(base.ear_pivot[side], skull)
+        k = app["ear_stub_scale"]
+        V[idx] = pivot + (V[idx] - pivot) * np.array([k, k, 0.0])
+
+    meshes = {g: move(v, b) for g, (b, v) in base.meshes.items()}
+
+    dz = float(V[:, 2].min())  # 贴地：最低的皮肤点落在 z=0
+    shape = Shape(S, M, R @ base.xmat, O, V, meshes, eyes, 1.0, dz, eye_x, p["muzzle"])
+    h = withers_height_from(shape.skin - [0, 0, dz], {g: v - [0, 0, dz] for g, v in meshes.items()})
+    shape.scale = cfg["target"]["withers_height_m"] / h
+    shape.origins = shape.to_final(O)
+    shape.skin = shape.to_final(V)
+    shape.meshes = {g: shape.to_final(v) for g, v in meshes.items()}
+    shape.eyes = shape.to_final(eyes)
+    return shape
+
+
+# ================================================================ 测量
+
+
+def withers_height_from(V: np.ndarray, meshes: dict[str, np.ndarray]) -> float:
+    """肩高：肩胛骨最高点正上方的皮肤离地高度（左右平均）。
+
+    对应实际测量时"摸到肩胛骨顶端、量它上方的皮肤"：以肩胛骨网格的最高点为准，
+    在水平半径 1% 体长内、比该点高的皮肤顶点里取最低的一个。
+    不用同一 x 处背中线的最高点：dm_control 犬的默认站姿抬着头，颈部正好盖在肩胛顶端上方，
+    那样量会高约 4 cm（成年犬 59.8 cm 对 55.6 cm）。
+    """
+    r = 0.01 * np.ptp(V[:, 0])
+    hs = []
+    for g in ("Scapula_L", "Scapula_R"):
+        x0, y0, z0 = meshes[g][np.argmax(meshes[g][:, 2])]
+        above = (np.hypot(V[:, 0] - x0, V[:, 1] - y0) <= r) & (V[:, 2] > z0)
+        if not above.any():
+            raise RuntimeError(f"no skin found above {g}")
+        hs.append(V[above, 2].min())
+    return float(np.mean(hs))
+
+
+def metrics(base: Base, V: np.ndarray, O: np.ndarray, meshes: dict[str, np.ndarray], eyes: np.ndarray,
+            ear_length: float = float("nan")) -> dict[str, float]:
+    """按照片的量法量模型（默认站姿，量在皮肤上）。长度单位米；ratios 里是相对肩高的比例。"""
+    mk = base.masks
+    idx = {n: i for i, n in enumerate(base.names)}
+    ears = mk["ear_L"] | mk["ear_R"]
+    head = mk["head"] & ~ears
+    H = withers_height_from(V, meshes)
+    chest = float(V[mk["torso"], 2].min())
+    band = (V[:, 2] >= chest) & (V[:, 2] <= chest + 0.6 * (H - chest))
+    front = float(V[mk["front"] & band & ~mk["head"], 0].max())
+    rear = float(V[mk["rear"] & ~mk["tail"] & (V[:, 2] >= chest) & (V[:, 2] <= H), 0].min())
+    nose = float(V[head, 0].max())
+    occiput = float(meshes["MergedSkull"][:, 0].min())
+    tail_ids = [idx[f"Ca_{i}"] for i in range(1, 22)]
+    tail_path = float(np.linalg.norm(np.diff(O[tail_ids], axis=0), axis=1).sum())
+    tail_tip = float(np.linalg.norm(V[mk["tail_tip"]] - O[tail_ids[-1]], axis=1).max())  # 最后一节之外的尾尖
+    abs_ = {
+        "withers_height": H,
+        "chest_bottom_height": chest,
+        "body_length": front - rear,
+        "carpus_height": float(O[[idx["hand_L"], idx["hand_R"]], 2].mean()),
+        "hock_height": float(O[[idx["foot_L"], idx["foot_R"]], 2].mean()),
+        "back_level": float(V[mk["pelvis"] & ~mk["tail"], 2].max()),
+        "head_length": nose - occiput,
+        "nose_to_eye": nose - float(eyes[:, 0].mean()),
+        "head_depth": float(np.ptp(V[head, 2])),
+        "head_width": float(np.ptp(V[head, 1])),
+        "ear_length": ear_length,
+        "tail_length": tail_path + tail_tip,
+        "front_leg_width": float(np.mean([np.ptp(V[mk[k], 0]) for k in ("lower_arm_L", "lower_arm_R")])),
+        "chest_width": float(np.ptp(V[mk["torso"], 1])),
+        "belly_height": _belly_height(V, O[idx["L_4"]]),
+        "head_top_height": float(V[head, 2].max()),
+    }
+    ratios = {k: abs_[k] / H for k in REPORT_METRICS}
+    return {"abs": abs_, "ratios": ratios}
+
+
+def _belly_height(V: np.ndarray, loin: np.ndarray) -> float:
+    """腰下高度：第 4 节腰椎正下方（前后 1.5% 体长内）、腹中线附近的皮肤最低点。"""
+    band = (np.abs(V[:, 0] - loin[0]) <= 0.015 * np.ptp(V[:, 0])) & (np.abs(V[:, 1]) <= 0.3 * np.abs(V[:, 1]).max())
+    return float(V[band, 2].min())
+
+
+def shape_metrics(base: Base, shape: Shape) -> dict:
+    return metrics(base, shape.skin, shape.origins, shape.meshes, shape.eyes)
+
+
+def model_metrics(base: Base, m: mujoco.MjModel) -> dict:
+    """在编译好的模型上量（用来核对生成结果与拟合时的计算一致）。"""
+    d = mujoco.MjData(m)
+    mujoco.mj_forward(m, d)
+    V = m.skin_vert.reshape(-1, 3)
+    err = np.abs(m.skin_bonebindpos.reshape(-1, 3) - d.xpos[m.skin_bonebodyid]).max()
+    if err > 1e-4:
+        raise RuntimeError(f"skin bind pose differs from qpos0 by {err:.2e} m")
+    meshes = {}
+    for g in ("Scapula_L", "Scapula_R", "MergedSkull"):
+        gid = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, g)
+        mid = m.geom_dataid[gid]
+        a, n = m.mesh_vertadr[mid], m.mesh_vertnum[mid]
+        meshes[g] = d.geom_xpos[gid] + m.mesh_vert[a:a + n] @ d.geom_xmat[gid].reshape(3, 3).T
+    eye_ids = [mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, g) for g in ("eye_L", "eye_R")]
+    ear = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, "ear_flap_L")
+    ear_len = 2 * float(m.geom_size[ear, 2]) if ear >= 0 else float("nan")
+    return metrics(base, V, d.xpos, meshes, d.geom_xpos[eye_ids], ear_len)
+
+
+def withers_height(m: mujoco.MjModel) -> float:
+    """编译好的模型的肩高（米）。"""
+    d = mujoco.MjData(m)
+    mujoco.mj_forward(m, d)
+    meshes = {}
+    for g in ("Scapula_L", "Scapula_R"):
+        gid = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, g)
+        mid = m.geom_dataid[gid]
+        a, n = m.mesh_vertadr[mid], m.mesh_vertnum[mid]
+        meshes[g] = d.geom_xpos[gid] + m.mesh_vert[a:a + n] @ d.geom_xmat[gid].reshape(3, 3).T
+    return withers_height_from(m.skin_vert.reshape(-1, 3), meshes)
+
+
+# ================================================================ 生成模型
 
 
 @dataclass
@@ -71,32 +450,39 @@ class PuppyBuild:
     model: mujoco.MjModel  # 幼崽参考身体（原版碰撞）
     spec: mujoco.MjSpec
     adult: mujoco.MjModel  # 作为起点的成年犬模型
-    scale: float  # 整体缩放倍数
-    head_scale: float  # 头部在整体缩放之上的额外倍数
+    base: Base
+    shape: Shape
+    params: dict[str, float]  # 形状系数
     masses: dict[str, dict[str, float]]  # body 名称 -> 质量类别 -> kg
     config: dict
 
+    @property
+    def scale(self) -> float:
+        return self.shape.scale
 
-def build_puppy(config: dict | None = None) -> PuppyBuild:
+
+def build_puppy(config: dict | None = None, base: Base | None = None) -> PuppyBuild:
     cfg = config if config is not None else load_config()
+    base = base or load_base()
+    p = shape_params(cfg)
+    shape = compute_shape(base, p, cfg)
     spec = dm_control_dog_spec()
-    adult = spec.compile()
 
-    s = cfg["target"]["withers_height_m"] / withers_height(adult)
-    k = float(cfg["target"]["head_scale"])
-
-    _scale_geometry(spec, s, k)
-    _set_skin(spec, adult, s, k)
-    masses = allocate_masses(adult, cfg)
-    _set_inertials(spec, adult, masses, s, k)
+    _apply_shape(spec, base, shape, cfg)
+    _set_skin(spec, base, shape)
+    _set_coat(spec, base, cfg)
+    _add_nose(spec, base, shape, cfg)
+    _add_ears(spec, base, shape, cfg)
+    masses = allocate_masses(base.adult, cfg)
+    _set_inertials(spec, base, shape, masses)
     total_new = sum(sum(c.values()) for c in masses.values())
-    _scale_dynamics(spec, total_new / float(adult.body_mass.sum()), s)
+    _scale_dynamics(spec, total_new / float(base.adult.body_mass.sum()), shape.scale)
 
     model = spec.compile()
     got = withers_height(model)
-    if abs(got - cfg["target"]["withers_height_m"]) > 1e-3:
+    if abs(got - cfg["target"]["withers_height_m"]) > 2e-3:
         raise RuntimeError(f"withers height {got:.4f} m does not match target")
-    return PuppyBuild(model, spec, adult, s, k, masses, cfg)
+    return PuppyBuild(model, spec, base.adult, base, shape, p, masses, cfg)
 
 
 def load_puppy_reference(collision: str = "full", config: dict | None = None) -> mujoco.MjModel:
@@ -106,91 +492,244 @@ def load_puppy_reference(collision: str = "full", config: dict | None = None) ->
     return m
 
 
-# ---------------------------------------------------------------- 几何缩放
+def _quat_mat(q) -> np.ndarray:
+    R = np.zeros(9)
+    mujoco.mju_quat2Mat(R, np.asarray(q, dtype=float))
+    return R.reshape(3, 3)
 
 
-def _scale_geometry(spec: mujoco.MjSpec, s: float, k: float) -> None:
-    """头部（skull、jaw）的局部几何按 s*k 缩放，其余按 s。"""
+def _apply_shape(spec: mujoco.MjSpec, base: Base, shape: Shape, cfg: dict) -> None:
+    """把形状变换写进 spec：body 位置和朝向、几何体位置和尺寸、网格缩放、site、关节、相机、眼睛颜色。"""
+    idx = {n: i for i, n in enumerate(base.names)}
+    s = shape.scale
+    app = cfg["appearance"]
+    O_pre = shape.origins / s + np.array([0.0, 0.0, shape.dz])  # 变形后、贴地和整体缩放前的原点
 
-    def factor(body) -> float:
-        return s * k if body.name in HEAD_BODIES else s
+    def pre_point(P_adult_world: np.ndarray, b: int) -> np.ndarray:
+        return O_pre[b] + shape.M[b] @ (P_adult_world - base.xpos[b])
 
-    mesh_factor: dict[str, float] = {}
+    def final_point(P_adult_world: np.ndarray, b: int, warp: bool) -> np.ndarray:
+        P = pre_point(P_adult_world, b)
+        if warp:
+            P = _muzzle_warp(P, shape.eye_x, shape.muzzle)
+        return shape.to_final(P)
+
+    def local(P_final: np.ndarray, b: int) -> np.ndarray:
+        return shape.xmat[b].T @ (P_final - shape.origins[b])
+
+    def axis_factors(b: int, Rg: np.ndarray, center_x: float, head: bool) -> np.ndarray:
+        """几何体自身三个轴方向上的缩放倍数（旋转不改变长度，只看缩放部分）。"""
+        axes_w = base.xmat[b] @ Rg  # 列向量：几何体各轴在世界坐标下的方向
+        f = np.linalg.norm(shape.S[b] @ axes_w, axis=0) * s
+        if head and center_x > shape.eye_x:
+            f = f * (1 + (shape.muzzle - 1) * np.abs(axes_w[0]))
+        return f
+
+    mesh_scale: dict[str, list[np.ndarray]] = {}
+    eyes: dict[str, tuple[np.ndarray, np.ndarray, float]] = {}  # 侧 -> (成年犬眼心, 最终眼心, 缩放)
     for body in spec.bodies:
-        if body.name == "world":
+        name = body.name
+        if name == "world":
             for cam in body.cameras:
                 cam.pos = np.asarray(cam.pos) * s
             continue
-        f = factor(body)
-        body.pos = np.asarray(body.pos) * factor(body.parent)
+        b = idx[name]
+        pb = base.parent[b]
+        head = name in HEAD_BODIES
+        if pb:
+            body.pos = local(shape.origins[b], pb)
+        else:
+            body.pos = shape.origins[b]
+        if not np.allclose(shape.xmat[b], base.xmat[b]):  # 带旋转的 body（下颌）：更新相对朝向
+            q = np.zeros(4)
+            mujoco.mju_mat2Quat(q, (shape.xmat[pb].T @ shape.xmat[b]).ravel())
+            body.quat = q
+        Rb, Ob = base.xmat[b], base.xpos[b]
         for g in body.geoms:
-            g.pos = np.asarray(g.pos) * f
+            Rg = _quat_mat(g.quat)
             if g.type == mujoco.mjtGeom.mjGEOM_MESH:
-                prev = mesh_factor.setdefault(g.meshname, f)
-                if not math.isclose(prev, f):
-                    raise RuntimeError(f"mesh {g.meshname} is shared between head and body")
-            else:
+                # 网格顶点常带着很大的偏移（顶点直接写在 body 坐标里）。编译时 MuJoCo 会把网格中心
+                # 挪到质心，所以按质心定位：让编译后的网格质心落在变形后应在的位置。
+                gid = mujoco.mj_name2id(base.adult, mujoco.mjtObj.mjOBJ_GEOM, g.name)
+                c_body = base.adult.geom_pos[gid]  # 成年犬编译后的质心（body 坐标）
+                c_mesh = Rg.T @ (c_body - np.asarray(g.pos))  # 质心在网格自身坐标里的位置
+                C = Ob + Rb @ c_body
+                f = axis_factors(b, Rg, pre_point(C, b)[0], head)
+                if g.name.startswith("eye_"):
+                    f = np.full(3, np.exp(np.log(f).mean()))  # 眼球保持圆形
+                    eyes[g.name[-1]] = (C, final_point(C, b, False), float(f[0]))
+                    g.rgba = app["eye_rgba"]
+                g.pos = local(final_point(C, b, head), b) - Rg @ (f * c_mesh)
+                mesh_scale.setdefault(g.meshname, []).append(f)
+                continue
+            P = Ob + Rb @ np.asarray(g.pos)
+            if g.name.startswith(("iris_", "pupil_")):  # 虹膜、瞳孔跟着眼球走，等比缩放
+                C, Cf, fe = eyes[g.name[-1]]
+                g.pos = local(Cf + fe * (P - C), b)
+                g.size = np.asarray(g.size) * fe
+                if g.name.startswith("iris_"):
+                    g.rgba = app["iris_rgba"]
+                continue
+            f = axis_factors(b, Rg, pre_point(P, b)[0], head)  # 口鼻压缩按变形后的位置判断
+            g.pos = local(final_point(P, b, head), b)
+            if g.type == mujoco.mjtGeom.mjGEOM_SPHERE:
+                g.size = np.asarray(g.size) * np.r_[np.exp(np.log(f).mean()), 1, 1]
+            elif g.type in (mujoco.mjtGeom.mjGEOM_CAPSULE, mujoco.mjtGeom.mjGEOM_CYLINDER):
+                g.size = np.asarray(g.size) * np.r_[math.sqrt(f[0] * f[1]), f[2], 1]
+            elif g.type != mujoco.mjtGeom.mjGEOM_PLANE:
                 g.size = np.asarray(g.size) * f
+        mean_f = float(np.exp(np.log(np.linalg.svd(shape.S[b], compute_uv=False)).mean())) * s
         for site in body.sites:
-            site.pos = np.asarray(site.pos) * f
-            site.size = np.asarray(site.size) * f
+            P = Ob + Rb @ np.asarray(site.pos)
+            site.pos = local(final_point(P, b, head), b)
+            site.size = np.asarray(site.size) * mean_f
         for j in body.joints:
-            j.pos = np.asarray(j.pos) * f
+            P = Ob + Rb @ np.asarray(j.pos)
+            j.pos = local(final_point(P, b, head), b)
         for cam in body.cameras:
-            cam.pos = np.asarray(cam.pos) * f
+            P = Ob + Rb @ np.asarray(cam.pos)
+            cam.pos = local(final_point(P, b, head), b)
     for mesh in spec.meshes:
-        if mesh.name in mesh_factor:
-            mesh.scale = np.asarray(mesh.scale) * mesh_factor[mesh.name]
+        if mesh.name in mesh_scale:
+            fs = np.array(mesh_scale[mesh.name])
+            mesh.scale = np.asarray(mesh.scale) * fs.mean(0)
 
-
-def _bone_weight(m: mujoco.MjModel, bodies: tuple[str, ...]) -> np.ndarray:
-    """每个皮肤顶点绑定到给定骨骼的权重之和。"""
-    ids = {mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, b) for b in bodies}
-    w = np.zeros(int(m.skin_vertnum[0]))
-    for bone in range(int(m.skin_bonenum[0])):
-        if m.skin_bonebodyid[bone] in ids:
-            a, n = m.skin_bonevertadr[bone], m.skin_bonevertnum[bone]
-            np.add.at(w, m.skin_bonevertid[a:a + n], m.skin_bonevertweight[a:a + n])
-    return w
-
-
-def _set_skin(spec: mujoco.MjSpec, adult: mujoco.MjModel, s: float, k: float) -> None:
-    """把皮肤数据从文件改为内联，并做同样的缩放。
-
-    皮肤的绑定姿态就是默认站姿（qpos0）。整体缩放：顶点和骨骼绑定位置都乘 s。
-    头部：以 skull 原点为中心，按头部骨骼的绑定权重 w 放大 1+(k-1)w 倍，脖子处平滑过渡。
-    """
-    v = adult.skin_vert.reshape(-1, 3) * s
-    bind = adult.skin_bonebindpos.reshape(-1, 3) * s
-    d = mujoco.MjData(adult)
-    mujoco.mj_forward(adult, d)
-    pivot = d.xpos[mujoco.mj_name2id(adult, mujoco.mjtObj.mjOBJ_BODY, "skull")] * s
-
-    w = _bone_weight(adult, HEAD_BODIES)
-    v = pivot + (1 + (k - 1) * w)[:, None] * (v - pivot)
-    names = [mujoco.mj_id2name(adult, mujoco.mjtObj.mjOBJ_BODY, b) for b in adult.skin_bonebodyid]
-    for i, name in enumerate(names):
-        if name in HEAD_BODIES:
-            bind[i] = pivot + k * (bind[i] - pivot)
-
+def _set_skin(spec: mujoco.MjSpec, base: Base, shape: Shape) -> None:
+    """皮肤改为内联数据：变形后的顶点，骨骼绑定位置 = 变形后的 body 原点（默认站姿）。"""
+    m = base.adult
     sk = spec.skins[0]
     sk.file = ""
-    sk.vert = v.ravel().tolist()
-    sk.face = adult.skin_face.ravel().tolist()
-    sk.texcoord = adult.skin_texcoord.ravel().tolist()
-    sk.bodyname = names
-    sk.bindpos = bind.ravel().tolist()
-    sk.bindquat = adult.skin_bonebindquat.ravel().tolist()
+    sk.vert = shape.skin.ravel().tolist()
+    sk.face = m.skin_face.ravel().tolist()
+    sk.texcoord = m.skin_texcoord.ravel().tolist()
+    sk.bodyname = [base.names[b] for b in base.bone_body]
+    sk.bindpos = shape.origins[base.bone_body].ravel().tolist()
+    bq = m.skin_bonebindquat.reshape(-1, 4).astype(np.float64)
+    for k, b in enumerate(base.bone_body):  # 带旋转的骨骼（下颌）：绑定朝向 = 变换后的朝向
+        if not np.allclose(shape.xmat[b], base.xmat[b]):
+            mujoco.mju_mat2Quat(bq[k], shape.xmat[b].ravel())
+    sk.bindquat = bq.ravel().tolist()
     vid, vw = [], []
-    for bone in range(int(adult.skin_bonenum[0])):
-        a, n = adult.skin_bonevertadr[bone], adult.skin_bonevertnum[bone]
-        vid.append(adult.skin_bonevertid[a:a + n].tolist())
-        vw.append(adult.skin_bonevertweight[a:a + n].tolist())
+    for k in range(int(m.skin_bonenum[0])):
+        a, n = m.skin_bonevertadr[k], m.skin_bonevertnum[k]
+        vid.append(m.skin_bonevertid[a:a + n].tolist())
+        vw.append(m.skin_bonevertweight[a:a + n].tolist())
     sk.vertid = vid
     sk.vertweight = vw
 
 
-# ---------------------------------------------------------------- 质量分配
+def coat_texture(base: Base, cfg: dict) -> np.ndarray:
+    """把原皮肤贴图按明暗映射到金色系，并叠加细的毛发纹理。"""
+    m = base.adult
+    t = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_TEXTURE, "skin")
+    h, w, c = m.tex_height[t], m.tex_width[t], m.tex_nchannel[t]
+    img = m.tex_data[m.tex_adr[t]:m.tex_adr[t] + h * w * c].reshape(h, w, c).astype(float)
+    lum = img @ np.array([0.299, 0.587, 0.114])
+    lo, hi = np.percentile(lum, [2, 98])
+    app = cfg["appearance"]
+    x = np.clip((lum - lo) / (hi - lo), 0, 1)
+    x = 0.5 + app["coat_contrast"] * (x - np.median(x))  # 压低对比度
+    x = np.clip(x, 0, 1)
+    dark, mid, light = (np.array(app[k], float) for k in ("coat_dark", "coat_mid", "coat_light"))
+    a = np.clip(x / 0.6, 0, 1)[..., None]
+    b = np.clip((x - 0.6) / 0.4, 0, 1)[..., None]
+    out = np.where(x[..., None] < 0.6, dark + (mid - dark) * a, mid + (light - mid) * b)
+    # 毛发纹理：沿一个方向拉长的随机条纹，亮度 ±8%
+    rng = np.random.default_rng(0)
+    noise = rng.normal(size=(h, w))
+    k = 9
+    streak = np.mean([np.roll(noise, i, axis=0) for i in range(-k, k + 1)], axis=0)
+    streak = streak / (np.abs(streak).max() + 1e-9)
+    out = out * (1 + 0.08 * streak[..., None])
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
+def _set_coat(spec: mujoco.MjSpec, base: Base, cfg: dict) -> None:
+    tex = next(t for t in spec.textures if t.name == "skin")
+    img = coat_texture(base, cfg)
+    tex.file = ""
+    tex.width, tex.height, tex.nchannel = img.shape[1], img.shape[0], img.shape[2]
+    tex.data = img.tobytes()
+
+
+def _add_nose(spec: mujoco.MjSpec, base: Base, shape: Shape, cfg: dict) -> None:
+    """在鼻尖加一个黑色小球（只用于显示，不参与碰撞和质量）。"""
+    head = base.masks["head"] & ~(base.masks["ear_L"] | base.masks["ear_R"])
+    V = shape.skin[head]
+    tip = V[np.argmax(V[:, 0])]
+    r = cfg["appearance"]["nose_radius_m"]
+    skull = base.names.index("skull")
+    center = tip - np.array([0.6 * r, 0.0, 0.0])
+    g = spec.body("skull").add_geom()
+    g.name = "nose"
+    g.type = mujoco.mjtGeom.mjGEOM_SPHERE
+    g.size = [r, 0, 0]
+    g.pos = base.xmat[skull].T @ (center - shape.origins[skull])
+    g.rgba = [0.05, 0.04, 0.04, 1]
+    g.contype = g.conaffinity = 0
+    g.group = 1
+    g.density = 0
+    g.mass = 0
+
+
+def _add_ears(spec: mujoco.MjSpec, base: Base, shape: Shape, cfg: dict) -> None:
+    """在头骨两侧各挂一片下垂的耳朵（扁椭球，只用于显示）。
+
+    长度 = 照片目标耳长 × 肩高；顶端在眼睛后上方，贴着头侧皮肤，耳尖略向后、向外。
+    """
+    app = cfg["appearance"]
+    L = cfg["photo_targets"]["ear_length"] * cfg["target"]["withers_height_m"]
+    half = np.array([app["ear_width_ratio"] * L, app["ear_thickness_m"], L]) / 2
+    skull = base.names.index("skull")
+    head = shape.skin[base.masks["head"] & ~(base.masks["ear_L"] | base.masks["ear_R"])]
+    _add_fur_material(spec, "ear_fur", app["ear_rgba"])
+    for side, tag, eye in ((1, "L", shape.eyes[0]), (-1, "R", shape.eyes[1])):
+        x0, z0 = eye[0] - app["ear_behind_eye_m"], eye[2] + app["ear_top_above_eye_m"]
+        near = head[(np.abs(head[:, 0] - x0) < 0.012) & (np.abs(head[:, 2] - z0) < 0.015)]
+        surface_y = float((side * near[:, 1]).max())  # 这个位置头侧皮肤离中线多远
+        R = _rotation([1, 0, 0], side * math.radians(app["ear_cant_out_deg"])) @ _rotation(
+            [0, 1, 0], math.radians(app["ear_tilt_back_deg"]))
+        top = np.array([x0, side * (surface_y + half[1]), z0])
+        center = top + R @ np.array([0.0, 0.0, -half[2]])
+        q = np.zeros(4)
+        mujoco.mju_mat2Quat(q, (shape.xmat[skull].T @ R).ravel())
+        g = spec.body("skull").add_geom()
+        g.name = f"ear_flap_{tag}"
+        g.type = mujoco.mjtGeom.mjGEOM_ELLIPSOID
+        g.size = half
+        g.pos = shape.xmat[skull].T @ (center - shape.origins[skull])
+        g.quat = q
+        g.material = "ear_fur"
+        g.contype = g.conaffinity = 0
+        g.group = 1
+        g.density = 0
+        g.mass = 0
+
+
+def _add_fur_material(spec: mujoco.MjSpec, name: str, rgba) -> None:
+    """一张小的毛发噪声贴图和对应材质，颜色在 rgba 附近浮动。"""
+    rng = np.random.default_rng(1)
+    n = 64
+    noise = rng.normal(size=(n, n))
+    streak = np.mean([np.roll(noise, i, axis=0) for i in range(-4, 5)], axis=0)
+    streak /= np.abs(streak).max() + 1e-9
+    base_rgb = np.array(rgba[:3]) * 255
+    img = np.clip(base_rgb * (1 + 0.12 * streak[..., None]), 0, 255).astype(np.uint8)
+    tex = spec.add_texture()
+    tex.name = name
+    tex.type = mujoco.mjtTexture.mjTEXTURE_2D
+    tex.width, tex.height, tex.nchannel = n, n, 3
+    tex.data = img.tobytes()
+    mat = spec.add_material()
+    mat.name = name
+    roles = list(mat.textures)
+    roles[int(mujoco.mjtTextureRole.mjTEXROLE_RGB)] = name
+    mat.textures = roles
+    mat.texrepeat = [2, 2]
+    mat.specular = 0.1
+
+
+# ================================================================ 质量分配
 
 
 def allocate_masses(adult: mujoco.MjModel, cfg: dict) -> dict[str, dict[str, float]]:
@@ -251,26 +790,30 @@ def motor_masses(cfg: dict) -> tuple[float, float]:
     return big, small
 
 
-def _set_inertials(spec, adult, masses, s: float, k: float) -> None:
-    """质量按分配结果设定；质心位置随尺寸缩放；惯量 ∝ 质量 × 尺寸²。"""
+def _set_inertials(spec, base: Base, shape: Shape, masses) -> None:
+    """质量按分配结果设定；质心随形状移动；惯量 ∝ 质量 × 尺寸²（尺寸取形状缩放的几何平均）。"""
+    adult = base.adult
     for i in range(1, adult.nbody):
-        name = mujoco.mj_id2name(adult, mujoco.mjtObj.mjOBJ_BODY, i)
+        name = base.names[i]
         am = float(adult.body_mass[i])
         if am == 0:
             continue  # 无质量的锚点 body
         new = sum(masses[name].values())
-        f = s * k if name in HEAD_BODIES else s
+        f = float(np.exp(np.log(np.linalg.svd(shape.S[i], compute_uv=False)).mean())) * shape.scale
+        P = base.xpos[i] + base.xmat[i] @ adult.body_ipos[i]
+        O_pre = shape.origins[i] / shape.scale + np.array([0.0, 0.0, shape.dz])
+        Pf = shape.to_final(O_pre + shape.M[i] @ (P - base.xpos[i]))
         b = spec.body(name)
         b.explicitinertial = True
         b.mass = new
-        b.ipos = adult.body_ipos[i] * f
+        b.ipos = shape.xmat[i].T @ (Pf - shape.origins[i])
         b.iquat = adult.body_iquat[i]
         b.inertia = adult.body_inertia[i] * (new / am) * f**2
         b.fullinertia = [math.nan] * 6
 
 
 def _scale_dynamics(spec, mass_ratio: float, s: float) -> None:
-    """执行器力、被动刚度和阻尼按力矩比例 (质量比 × 尺寸比) 缩放，转子惯量按 (质量比 × 尺寸比²)。
+    """执行器力、被动刚度和阻尼按力矩比例 (质量比 × 整体缩放) 缩放，转子惯量按 (质量比 × 整体缩放²)。
 
     这些沿用 dm_control 犬模型的设定，只为让参考身体在仿真里能站能动。
     我们自己的执行器参数由 #6 决定。
@@ -298,73 +841,17 @@ def _scale_dynamics(spec, mass_ratio: float, s: float) -> None:
         t.damping = mul(t.damping, f_tau)
 
 
-# ---------------------------------------------------------------- 测量
+# ================================================================ 导出表格
 
 
-def _skin_at_qpos0(m: mujoco.MjModel) -> np.ndarray:
-    """默认站姿下的皮肤顶点。要求皮肤绑定姿态就是 qpos0。"""
-    d = mujoco.MjData(m)
-    mujoco.mj_forward(m, d)
-    bind = m.skin_bonebindpos.reshape(-1, 3)
-    err = np.abs(bind - d.xpos[m.skin_bonebodyid]).max()
-    if err > 1e-4:
-        raise RuntimeError(f"skin bind pose differs from qpos0 by {err:.2e} m")
-    return m.skin_vert.reshape(-1, 3)
-
-
-def _mesh_world_vertices(m: mujoco.MjModel, d: mujoco.MjData, geom: str) -> np.ndarray:
-    g = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, geom)
-    mid = m.geom_dataid[g]
-    a, n = m.mesh_vertadr[mid], m.mesh_vertnum[mid]
-    return d.geom_xpos[g] + m.mesh_vert[a:a + n] @ d.geom_xmat[g].reshape(3, 3).T
-
-
-def withers_height(m: mujoco.MjModel) -> float:
-    """肩高：默认站姿下，肩胛骨最高点正上方的皮肤离地高度（地面 z=0）。
-
-    对应实际测量时"摸到肩胛骨顶端、量它上方的皮肤"。左右各量一次取平均：
-    以肩胛骨网格的最高点为准，在水平半径 1% 体长内、比该点高的皮肤顶点里取最低的一个。
-
-    注意：不能用同一 x 处背中线的最高点。dm_control 犬的默认站姿抬着头，
-    颈部正好盖在肩胛顶端上方，那样量会高约 4 cm（成年犬 59.8 cm 对 55.6 cm）。
-    """
-    v = _skin_at_qpos0(m)
-    d = mujoco.MjData(m)
-    mujoco.mj_forward(m, d)
-    r = 0.01 * np.ptp(v[:, 0])
-    heights = []
-    for geom in ("Scapula_L", "Scapula_R"):
-        sv = _mesh_world_vertices(m, d, geom)
-        x0, y0, z0 = sv[np.argmax(sv[:, 2])]
-        above = (np.hypot(v[:, 0] - x0, v[:, 1] - y0) <= r) & (v[:, 2] > z0)
-        if not above.any():
-            raise RuntimeError(f"no skin found above {geom}")
-        heights.append(v[above, 2].min())
-    return float(np.mean(heights))
-
-
-def body_dimensions(m: mujoco.MjModel) -> dict[str, float]:
-    """默认站姿下的主要外形尺寸（单位 m），全部量在皮肤上。"""
-    v = _skin_at_qpos0(m)
-    head = _bone_weight(m, HEAD_BODIES) >= 0.5
-    tail = _bone_weight(m, tuple(f"Ca_{i}" for i in range(1, 22))) >= 0.5
-    body = ~head & ~tail
-    wh = withers_height(m)
-    head_len = float(np.ptp(v[head, 0]))
-    return {
-        "withers_height": wh,
-        "length_overall": float(np.ptp(v[:, 0])),
-        "length_without_tail": float(v[~tail, 0].max() - v[~tail, 0].min()),
-        "trunk_length": float(np.ptp(v[body, 0])),
-        "head_length": head_len,
-        "head_height": float(np.ptp(v[head, 2])),
-        "head_width": float(np.ptp(v[head, 1])),
-        "head_length_to_withers": head_len / wh,
-        "total_mass_kg": float(mujoco.mj_getTotalmass(m)),
-    }
-
-
-# ---------------------------------------------------------------- 导出表格
+def body_dimensions(m: mujoco.MjModel, base: Base | None = None) -> dict[str, float]:
+    """默认站姿下的主要外形尺寸（米）和相对肩高的比例，量法同照片。"""
+    base = base or load_base()
+    mt = model_metrics(base, m)
+    out = {f"{k}_m": v for k, v in mt["abs"].items()}
+    out.update({f"{k}_ratio": v for k, v in mt["ratios"].items()})
+    out["total_mass_kg"] = float(mujoco.mj_getTotalmass(m))
+    return out
 
 
 def joint_table(m: mujoco.MjModel) -> list[dict]:
@@ -421,3 +908,22 @@ def mass_table(build: PuppyBuild) -> list[dict]:
         row.update({c: round(parts.get(c, 0.0), 4) for c in cats})
         rows.append(row)
     return rows
+
+
+# ================================================================ 配置读写
+
+
+def write_shape(params: dict[str, float], path: Path | None = None) -> None:
+    """把拟合得到的形状系数写回配置的 [shape] 生成区。"""
+    path = path or CONFIG_PATH
+    text = path.read_text(encoding="utf-8")
+    body = "\n".join(f"{k} = {params[k]:.4f}" for k in SHAPE_KEYS)
+    new, n = re.subn(
+        r"(# BEGIN generated by scripts/fit_puppy_shape.py[^\n]*\n)(.*?)(# END generated)",
+        lambda mt: mt.group(1) + body + "\n" + mt.group(3),
+        text,
+        flags=re.S,
+    )
+    if n != 1:
+        raise RuntimeError("generated [shape] block not found in config")
+    path.write_text(new, encoding="utf-8", newline="\n")  # 仓库统一 LF

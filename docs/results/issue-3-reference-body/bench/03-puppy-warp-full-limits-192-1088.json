@@ -3,7 +3,7 @@
     "impl": "warp",
     "body": "puppy",
     "collision": "full",
-    "batch_sizes": "2048,4096,8192",
+    "batch_sizes": "2048,4096",
     "steps": 100,
     "repeats": 5,
     "iterations": null,
@@ -34,7 +34,7 @@
       "nu": 38,
       "nbody": 62,
       "njnt": 74,
-      "ngeom": 290,
+      "ngeom": 293,
       "ntendon": 8,
       "nmesh": 162,
       "timestep_s": 0.005,
@@ -45,7 +45,7 @@
       "cone": "mjCONE_PYRAMIDAL",
       "integrator": "mjINT_EULER"
     },
-    "mujoco_c_single_thread_steps_per_s": 7696.3610696838905,
+    "mujoco_c_single_thread_steps_per_s": 6507.413152312818,
     "python": "3.12.16",
     "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
     "cpu_count": 24,
@@ -55,26 +55,20 @@
     {
       "batch": 2048,
       "ok": true,
-      "steps_per_s": 104010.30984401172,
-      "realtime_factor": 520.0515492200586,
-      "compile_s": 4.253506618999381,
-      "wall_s": 9.845177862999662,
-      "peak_mem_mb": 2861.285400390625,
+      "steps_per_s": 114236.23971777078,
+      "realtime_factor": 571.1811985888539,
+      "compile_s": 3.640386753000712,
+      "wall_s": 8.963880485998743,
+      "peak_mem_mb": 2861.355712890625,
       "mem_limit_mb": 9212.0,
       "diverged_fraction": 0.0,
-      "total_s": 19.047294599999987
+      "total_s": 16.9189998260008
     },
     {
       "batch": 4096,
       "ok": false,
       "error": "    return x.block_until_ready() |            ^^^^^^^^^^^^^^^^^^^^^ | jax.errors.JaxRuntimeError: UNKNOWN: FFI callback error: RuntimeError: Graph creation error: Warp CUDA error 600: device not ready (in function wp_cuda_graph_create_exec, /builds/omniverse/warp/warp/native/warp.cu:3649) [executable_name='jit_rollout']",
-      "total_s": 7.299955577000219
-    },
-    {
-      "batch": 8192,
-      "ok": false,
-      "error": "OOM",
-      "total_s": 18.412013770000158
+      "total_s": 7.2021644599990395
     }
   ]
 }

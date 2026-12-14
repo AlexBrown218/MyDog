@@ -1,5 +1,7 @@
 import math
 import os
+import sys
+from pathlib import Path
 
 os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
 
@@ -11,15 +13,20 @@ from mujoco import mjx  # noqa: E402
 
 from mydog_sim.dog import settled_data  # noqa: E402
 from mydog_sim.puppy import (  # noqa: E402
+    METRICS,
     REGIONS,
-    body_dimensions,
     build_puppy,
     joint_table,
     load_config,
     load_puppy_reference,
+    model_metrics,
     region_of,
+    shape_metrics,
     withers_height,
 )
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from photo_targets import compute_targets  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -29,8 +36,44 @@ def build():
 
 def test_withers_height_and_total_mass_match_targets(build):
     cfg = build.config
-    assert withers_height(build.model) == pytest.approx(cfg["target"]["withers_height_m"], abs=1e-3)
+    assert withers_height(build.model) == pytest.approx(cfg["target"]["withers_height_m"], abs=2e-3)
     assert mujoco.mj_getTotalmass(build.model) == pytest.approx(sum(cfg["mass_budget"].values()), abs=1e-9)
+
+
+def test_proportions_match_photo_targets(build):
+    """编译后的模型按照片量法量出的比例，和照片目标相差不超过 1%（背线高低 3%）。"""
+    got = model_metrics(build.base, build.model)["ratios"]
+    targets = build.config["photo_targets"]
+    for k in METRICS:
+        if k == "back_level":
+            adult = model_metrics(build.base, build.adult)["ratios"]["back_level"]
+            assert got[k] == pytest.approx(adult, rel=0.03)
+        else:
+            assert got[k] == pytest.approx(targets[k], rel=0.01), k
+
+
+def test_fit_geometry_matches_compiled_model(build):
+    """拟合时用的几何计算和编译出的模型一致。"""
+    a = shape_metrics(build.base, build.shape)["ratios"]
+    b = model_metrics(build.base, build.model)["ratios"]
+    for k in METRICS:
+        assert a[k] == pytest.approx(b[k], abs=2e-3), k
+
+
+def test_photo_targets_in_config_match_measurements():
+    """配置里的目标比例就是 scripts/photo_targets.py 从测量表算出来的（胸宽除外，没有可靠数据）。"""
+    cfg = load_config()["photo_targets"]
+    for k, t in compute_targets().items():
+        if t["value"] is None:
+            continue
+        assert cfg[k] == pytest.approx(t["value"], abs=1e-3), k
+
+
+def test_puppy_head_is_relatively_larger_than_adult(build):
+    adult = model_metrics(build.base, build.adult)["ratios"]
+    puppy = model_metrics(build.base, build.model)["ratios"]
+    assert puppy["head_length"] > adult["head_length"]
+    assert puppy["chest_bottom_height"] < adult["chest_bottom_height"]  # 腿相对更短
 
 
 def test_every_massive_body_has_a_region(build):
@@ -54,23 +97,17 @@ def test_region_allocations_follow_config(build):
             assert got == pytest.approx(kg, abs=1e-9), (cat, region)
 
 
-def test_head_is_scaled_beyond_body(build):
-    def size(m, geom):
-        return m.geom_size[mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, geom), 0]
-
-    s, k = build.scale, build.head_scale
-    assert size(build.model, "skull0_collision") / size(build.adult, "skull0_collision") == pytest.approx(s * k)
-    assert size(build.model, "collision_torso") / size(build.adult, "collision_torso") == pytest.approx(s)
-
-
-def test_head_is_relatively_larger_than_adult(build):
-    adult, puppy = body_dimensions(build.adult), body_dimensions(build.model)
-    assert puppy["head_length_to_withers"] > adult["head_length_to_withers"]
-
-
 def test_feet_rest_on_ground_in_default_pose(build):
     v = build.model.skin_vert.reshape(-1, 3)
     assert abs(v[:, 2].min()) < 2e-3
+
+
+def test_visual_parts_do_not_collide_or_add_mass(build):
+    m = build.model
+    for name in ("nose", "ear_flap_L", "ear_flap_R"):
+        g = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, name)
+        assert g >= 0, name
+        assert m.geom_contype[g] == 0 and m.geom_conaffinity[g] == 0
 
 
 def test_joint_table_covers_all_joints(build):

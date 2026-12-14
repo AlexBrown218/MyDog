@@ -34,7 +34,7 @@
       "nu": 38,
       "nbody": 62,
       "njnt": 74,
-      "ngeom": 290,
+      "ngeom": 293,
       "ntendon": 8,
       "nmesh": 162,
       "timestep_s": 0.005,
@@ -45,7 +45,7 @@
       "cone": "mjCONE_PYRAMIDAL",
       "integrator": "mjINT_EULER"
     },
-    "mujoco_c_single_thread_steps_per_s": 10037.633597725748,
+    "mujoco_c_single_thread_steps_per_s": 13660.502551633992,
     "python": "3.12.16",
     "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
     "cpu_count": 24,
@@ -55,38 +55,38 @@
     {
       "batch": 4096,
       "ok": true,
-      "steps_per_s": 201774.14611586538,
-      "realtime_factor": 1008.870730579327,
-      "compile_s": 3.595312391000334,
-      "wall_s": 10.149962417999632,
-      "peak_mem_mb": 2077.22900390625,
+      "steps_per_s": 217728.14051412322,
+      "realtime_factor": 1088.6407025706162,
+      "compile_s": 3.1512947829996847,
+      "wall_s": 9.406225558001097,
+      "peak_mem_mb": 2076.80712890625,
       "mem_limit_mb": 9212.0,
       "diverged_fraction": 0.0,
-      "total_s": 18.193377073000192
+      "total_s": 16.890471734999664
     },
     {
       "batch": 8192,
       "ok": true,
-      "steps_per_s": 232478.20973339982,
-      "realtime_factor": 1162.391048666999,
-      "compile_s": 5.546586166999987,
-      "wall_s": 17.618855568000072,
+      "steps_per_s": 251921.61307411536,
+      "realtime_factor": 1259.608065370577,
+      "compile_s": 4.456943690998742,
+      "wall_s": 16.259025774001202,
       "peak_mem_mb": 3950.85400390625,
       "mem_limit_mb": 9212.0,
       "diverged_fraction": 0.0,
-      "total_s": 28.292112849999285
+      "total_s": 25.039993841999603
     },
     {
       "batch": 16384,
       "ok": true,
-      "steps_per_s": 241445.74059724784,
-      "realtime_factor": 1207.2287029862393,
-      "compile_s": 9.164202800000567,
-      "wall_s": 33.928948093000145,
+      "steps_per_s": 260479.94239252165,
+      "realtime_factor": 1302.3997119626083,
+      "compile_s": 7.305193357000462,
+      "wall_s": 31.44963840499986,
       "peak_mem_mb": 7887.697998046875,
       "mem_limit_mb": 9212.0,
       "diverged_fraction": 0.0,
-      "total_s": 48.29673838300005
+      "total_s": 43.380275966001136
     }
   ]
 }

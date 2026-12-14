@@ -10,4 +10,4 @@
 
 | 编号 | 标题 | 状态 | 来源 issue |
 | --- | --- | --- | --- |
-| [0001](0001-reference-body-from-dm-control-dog.md) | 幼崽参考身体从 dm_control 犬模型缩放得到 | 已采纳 | #3 |
+| [0001](0001-reference-body-from-dm-control-dog.md) | 幼崽参考身体由 dm_control 犬模型按照片比例改造得到 | 已采纳 | #3 |

@@ -8,8 +8,8 @@
     "repeats": 5,
     "iterations": null,
     "ls_iterations": null,
-    "nacon_per_world": 160,
-    "njmax": 896,
+    "nacon_per_world": 128,
+    "njmax": 768,
     "graph_mode": null,
     "timeout": 1800,
     "single": null
@@ -34,7 +34,7 @@
       "nu": 38,
       "nbody": 62,
       "njnt": 74,
-      "ngeom": 290,
+      "ngeom": 293,
       "ntendon": 8,
       "nmesh": 162,
       "timestep_s": 0.005,
@@ -45,7 +45,7 @@
       "cone": "mjCONE_PYRAMIDAL",
       "integrator": "mjINT_EULER"
     },
-    "mujoco_c_single_thread_steps_per_s": 8074.41034215855,
+    "mujoco_c_single_thread_steps_per_s": 6615.076741566442,
     "python": "3.12.16",
     "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
     "cpu_count": 24,
@@ -54,9 +54,15 @@
   "results": [
     {
       "batch": 4096,
-      "ok": false,
-      "error": "    return x.block_until_ready() |            ^^^^^^^^^^^^^^^^^^^^^ | jax.errors.JaxRuntimeError: UNKNOWN: FFI callback error: RuntimeError: Graph creation error: Warp CUDA error 600: device not ready (in function wp_cuda_graph_create_exec, /builds/omniverse/warp/warp/native/warp.cu:3649) [executable_name='jit_rollout']",
-      "total_s": 7.520224685000358
+      "ok": true,
+      "steps_per_s": 140535.25726428255,
+      "realtime_factor": 702.6762863214128,
+      "compile_s": 4.977752033999423,
+      "wall_s": 14.572855522999816,
+      "peak_mem_mb": 4064.525634765625,
+      "mem_limit_mb": 9212.0,
+      "diverged_fraction": 0.0,
+      "total_s": 24.4878568059994
     }
   ]
 }

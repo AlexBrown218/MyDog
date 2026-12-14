@@ -85,17 +85,19 @@ warp 后端要预先给每个环境分配接触和约束的空间（`--nacon-per
 | 名字 | 内容 | 载入方式 |
 | --- | --- | --- |
 | `dog` | dm_control 成年犬原版：肩高 55.6 cm、10.24 kg | `mydog_sim.dog.load_dm_control_dog()` |
-| `puppy` | 三个月金毛幼崽参考身体（#3）：肩高 30 cm、7.5 kg | `mydog_sim.puppy.load_puppy_reference()` |
+| `puppy` | 三个月金毛幼崽参考身体（#3）：按照片比例改造，肩高 30 cm、7.5 kg | `mydog_sim.puppy.load_puppy_reference()` |
 
 `check_env.py`、`bench_parallel.py`、`contact_stats.py` 都有 `--body dog|puppy` 参数，默认 `dog`，这样 #2 报告里的命令照样能复现。
 
-幼崽参考身体由 `configs/puppy_body.toml` 和 `src/mydog_sim/puppy.py` 生成，配置是唯一的数据来源。改了配置后运行：
+幼崽参考身体由 `configs/puppy_body.toml` 和 `src/mydog_sim/puppy.py` 生成，配置是唯一的数据来源。它是按真实幼犬照片量出的比例，把 dm_control 犬分部位改造得到的。生成流程：
 
 ```bash
-uv run python scripts/build_reference_body.py --render
+uv run python scripts/photo_targets.py                   # 从照片测量表算出 13 周的目标比例（抄进配置 [photo_targets]）
+uv run python scripts/fit_puppy_shape.py                 # 拟合形状系数，写回配置 [shape]
+uv run python scripts/build_reference_body.py --render   # 生成模型，导出表格和渲染图
 ```
 
-它会重新导出 `docs/results/issue-3-reference-body/` 下的关节表、质量表、尺寸和对比图，并把可以单独载入的 XML 写到 `outputs/models/puppy_reference/`（不提交）。做法和结果见 [docs/results/issue-3-reference-body.md](../docs/results/issue-3-reference-body.md)。
+照片测量表在 `docs/results/issue-3-reference-body/photo_measurements.csv`。最后一步会重新导出同目录下的关节表、质量表、尺寸和渲染图，并把可以单独载入的 XML 和贴图写到 `outputs/models/puppy_reference/`（不提交）。做法和结果见 [docs/results/issue-3-reference-body.md](../docs/results/issue-3-reference-body.md)。
 
 ## 碰撞模式
 
