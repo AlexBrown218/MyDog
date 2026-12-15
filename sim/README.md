@@ -78,11 +78,31 @@ uv run python scripts/bench_parallel.py --impl warp --collision full
 
 RTX 4070 Ti 上的结果和结论见 [docs/results/issue-2-sim-env.md](../docs/results/issue-2-sim-env.md)。简单说：用 warp 后端，4,096–8,192 个并行环境。
 
-warp 后端要预先给每个环境分配接触和约束的空间（`--nacon-per-world`、`--njmax`）。默认值是按 dm_control 犬模型实测的最大值留了两倍余量，换模型后要重新统计。
+warp 后端要预先给每个环境分配接触和约束的空间（`--nacon-per-world`、`--njmax`）。默认值按（身体, 碰撞模式）分别设定，是 `contact_stats.py` 实测最大值的约两倍，见 `bench_parallel.py` 里的 `WARP_LIMITS`。改了身体模型后要重新统计。幼崽参考身体的基准见 [docs/results/issue-3-reference-body.md](../docs/results/issue-3-reference-body.md)。
+
+## 身体模型
+
+| 名字 | 内容 | 载入方式 |
+| --- | --- | --- |
+| `dog` | dm_control 成年犬原版：肩高 55.6 cm、10.24 kg | `mydog_sim.dog.load_dm_control_dog()` |
+| `puppy` | 三个月金毛幼崽参考身体（#3）：按照片比例改造，肩高 30 cm、7.5 kg | `mydog_sim.puppy.load_puppy_reference()` |
+
+`check_env.py`、`bench_parallel.py`、`contact_stats.py` 都有 `--body dog|puppy` 参数，默认 `dog`，这样 #2 报告里的命令照样能复现。
+
+幼崽参考身体由 `configs/puppy_body.toml` 和 `src/mydog_sim/puppy.py` 生成，配置是唯一的数据来源。它是按真实幼犬照片量出的比例和站姿，把 dm_control 犬分部位改造得到的。生成流程：
+
+```bash
+uv run python scripts/photo_targets.py                   # 从照片测量表算出 13 周的目标比例（抄进配置 [photo_targets]）
+uv run python scripts/fit_puppy_shape.py                 # 拟合形状系数，写回配置 [shape]
+uv run python scripts/build_reference_body.py --render   # 生成模型，导出表格和渲染图
+uv run python scripts/silhouette.py --body puppy         # 侧面剪影（肩高 200 像素），用来叠到照片上检查比例和站姿
+```
+
+照片测量表在 `docs/results/issue-3-reference-body/photo_measurements.csv`。最后一步会重新导出同目录下的关节表、质量表、尺寸和渲染图，并把可以单独载入的 XML 和贴图写到 `outputs/models/puppy_reference/`（不提交）。做法和结果见 [docs/results/issue-3-reference-body.md](../docs/results/issue-3-reference-body.md)。
 
 ## 碰撞模式
 
-dm_control 犬模型原版有约 5,500 对候选碰撞，大部分是身体部件之间的自碰撞，还有给叼球任务准备的牙齿碰撞体。`mydog_sim.dog.load_dm_control_dog(collision=...)` 提供两种模式：
+dm_control 犬模型原版有约 5,500 对候选碰撞，大部分是身体部件之间的自碰撞，还有给叼球任务准备的牙齿碰撞体。两种身体模型的载入函数都有 `collision=...` 参数，提供两种模式：
 
 | 模式 | 内容 | 可用的后端 |
 | --- | --- | --- |

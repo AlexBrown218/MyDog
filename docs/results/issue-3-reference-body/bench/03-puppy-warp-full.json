@@ -1,0 +1,80 @@
+{
+  "args": {
+    "impl": "warp",
+    "body": "puppy",
+    "collision": "full",
+    "batch_sizes": "2048,4096",
+    "steps": 100,
+    "repeats": 5,
+    "iterations": null,
+    "ls_iterations": null,
+    "nacon_per_world": 128,
+    "njmax": 768,
+    "graph_mode": null,
+    "timeout": 1800,
+    "single": null
+  },
+  "env": {
+    "versions": {
+      "jax": "0.12.1",
+      "jaxlib": "0.12.1",
+      "jax-cuda13-plugin": "0.12.1",
+      "mujoco": "4.1.0",
+      "mujoco-mjx": "4.1.0",
+      "dm-control": "1.0.53",
+      "warp-lang": "1.19.0"
+    },
+    "backend": "gpu",
+    "devices": [
+      "gpu:NVIDIA GeForce RTX 4070 Ti"
+    ],
+    "model": {
+      "nq": 80,
+      "nv": 79,
+      "nu": 38,
+      "nbody": 62,
+      "njnt": 74,
+      "ngeom": 293,
+      "ntendon": 8,
+      "nmesh": 162,
+      "timestep_s": 0.005,
+      "total_mass_kg": 7.500000000000001,
+      "solver": "mjSOL_NEWTON",
+      "iterations": 100,
+      "ls_iterations": 50,
+      "cone": "mjCONE_PYRAMIDAL",
+      "integrator": "mjINT_EULER"
+    },
+    "mujoco_c_single_thread_steps_per_s": 9664.108261516209,
+    "python": "3.12.16",
+    "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "cpu_count": 24,
+    "nvidia_smi": "NVIDIA GeForce RTX 4070 Ti, 610.88, 12282 MiB"
+  },
+  "results": [
+    {
+      "batch": 2048,
+      "ok": true,
+      "steps_per_s": 164116.89860902395,
+      "realtime_factor": 820.5844930451198,
+      "compile_s": 3.0963009420000276,
+      "wall_s": 6.239454978000026,
+      "peak_mem_mb": 2146.779296875,
+      "mem_limit_mb": 9212.0,
+      "diverged_fraction": 0.0,
+      "total_s": 13.786113668000041
+    },
+    {
+      "batch": 4096,
+      "ok": true,
+      "steps_per_s": 188307.10444346664,
+      "realtime_factor": 941.5355222173332,
+      "compile_s": 4.097172183999987,
+      "wall_s": 10.875850946000014,
+      "peak_mem_mb": 4064.525634765625,
+      "mem_limit_mb": 9212.0,
+      "diverged_fraction": 0.0,
+      "total_s": 19.39253106800004
+    }
+  ]
+}

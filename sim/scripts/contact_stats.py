@@ -16,18 +16,20 @@ import argparse
 import mujoco
 import numpy as np
 
-from mydog_sim.dog import COLLISION_MODES, load_dm_control_dog, settled_data
+from mydog_sim.bodies import BODIES, load_body
+from mydog_sim.dog import COLLISION_MODES, settled_data
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--body", choices=BODIES, default="dog")
     ap.add_argument("--seconds", type=float, default=30.0, help="每个种子仿真的时长")
     ap.add_argument("--seeds", type=int, default=5, help="随机控制跑几个种子")
     ap.add_argument("--hold", type=int, default=20, help="随机控制每隔多少步换一次")
     args = ap.parse_args()
 
     for mode in COLLISION_MODES:
-        m = load_dm_control_dog(collision=mode)
+        m = load_body(args.body, collision=mode)
         lo, hi = m.actuator_ctrlrange[:, 0], m.actuator_ctrlrange[:, 1]
         n = int(round(args.seconds / m.opt.timestep))
 

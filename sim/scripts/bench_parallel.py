@@ -28,16 +28,25 @@ import sys
 import time
 from pathlib import Path
 
+from mydog_sim.bodies import BODIES
 from mydog_sim.dog import COLLISION_MODES
 
 DEFAULT_BATCHES = "1,16,64,256,1024,2048,4096,8192,16384,32768"
 SIM_DIR = Path(__file__).resolve().parents[1]
 
-# warp 后端每个环境预留的（接触数, 约束行数）。来自 #2 用 scripts/contact_stats.py 对 dm_control 犬模型的实测：
-#   floor：随机控制下最多 27 个接触、130 行约束
-#   full ：随机控制下最多 64 个接触、365 行约束
-# 按最大值留约两倍余量。换成幼崽模型后要重新统计。预留过多会白占显存，过少会丢接触。
-WARP_LIMITS = {"floor": (64, 320), "full": (128, 768)}
+# warp 后端每个环境预留的（接触数, 约束行数），按（身体, 碰撞模式）分别设定。
+# 来自 scripts/contact_stats.py 的实测最大值（随机控制，5 个种子各 30 s），留约两倍余量：
+#   dog   floor：27 / 130    full：64 / 365   （#2）
+#   puppy floor：30 / 156    full：105 / 522  （#3）
+# 改了身体模型后要重新统计。预留过多会白占显存，过少会丢接触。
+# puppy full 取 128 / 768，余量只有 1.2 / 1.5 倍：更大的预留在 4096 个环境时会触发 CUDA graph 错误 600。
+# 训练前要加溢出检查（#18）。
+WARP_LIMITS = {
+    ("dog", "floor"): (64, 320),
+    ("dog", "full"): (128, 768),
+    ("puppy", "floor"): (64, 320),
+    ("puppy", "full"): (128, 768),
+}
 
 
 def run_single(args: argparse.Namespace) -> dict:
@@ -47,10 +56,11 @@ def run_single(args: argparse.Namespace) -> dict:
     import numpy as np
     from mujoco import mjx
 
-    from mydog_sim.dog import load_dm_control_dog, settled_data
+    from mydog_sim.bodies import load_body
+    from mydog_sim.dog import settled_data
 
     b = args.single
-    m = load_dm_control_dog(collision=args.collision)
+    m = load_body(args.body, collision=args.collision)
     if args.iterations is not None:
         m.opt.iterations = args.iterations
     if args.ls_iterations is not None:
@@ -116,24 +126,24 @@ def run_single(args: argparse.Namespace) -> dict:
     }
 
 
-def environment_info(collision: str) -> dict:
+def environment_info(body: str, collision: str) -> dict:
     """在子进程里收集版本、设备和模型信息（父进程不导入 jax）。"""
     code = (
         "import json, importlib.metadata as md, jax, mujoco, time;"
-        "from mydog_sim.dog import load_dm_control_dog, model_summary, settled_data;"
+        "from mydog_sim.bodies import load_body; from mydog_sim.dog import model_summary, settled_data;"
         "pk=['jax','jaxlib','jax-cuda13-plugin','mujoco','mujoco-mjx','dm-control','warp-lang'];"
         "v={};\n"
         "for p in pk:\n"
         "  try: v[p]=md.version(p)\n"
         "  except md.PackageNotFoundError: v[p]=None\n"
-        "import sys; m=load_dm_control_dog(collision=sys.argv[1]); d=settled_data(m); n=2000; t=time.perf_counter()\n"
+        "import sys; m=load_body(sys.argv[1], collision=sys.argv[2]); d=settled_data(m); n=2000; t=time.perf_counter()\n"
         "for _ in range(n): mujoco.mj_step(m,d)\n"
         "c=n/(time.perf_counter()-t)\n"
         "print(json.dumps({'versions':v,'backend':jax.default_backend(),"
         "'devices':[f'{x.platform}:{x.device_kind}' for x in jax.devices()],"
         "'model':model_summary(m),'mujoco_c_single_thread_steps_per_s':c}))"
     )
-    out = subprocess.run([sys.executable, "-c", code, collision], capture_output=True, text=True, cwd=SIM_DIR)
+    out = subprocess.run([sys.executable, "-c", code, body, collision], capture_output=True, text=True, cwd=SIM_DIR)
     if out.returncode != 0:
         raise RuntimeError(out.stderr)
     info = json.loads(out.stdout.strip().splitlines()[-1])
@@ -153,14 +163,14 @@ def environment_info(collision: str) -> dict:
 
 def run_sweep(args: argparse.Namespace) -> int:
     batches = [int(x) for x in args.batch_sizes.split(",")]
-    info = environment_info(args.collision)
-    print(f"impl={args.impl} collision={args.collision} backend={info['backend']} devices={info['devices']} gpu={info['nvidia_smi']}")
+    info = environment_info(args.body, args.collision)
+    print(f"body={args.body} impl={args.impl} collision={args.collision} backend={info['backend']} devices={info['devices']} gpu={info['nvidia_smi']}")
     print(f"MuJoCo C single-thread: {info['mujoco_c_single_thread_steps_per_s']:,.0f} steps/s")
 
     results = []
     for b in batches:
         cmd = [
-            sys.executable, __file__, "--single", str(b), "--impl", args.impl, "--collision", args.collision,
+            sys.executable, __file__, "--single", str(b), "--impl", args.impl, "--body", args.body, "--collision", args.collision,
             "--steps", str(args.steps), "--repeats", str(args.repeats),
             "--nacon-per-world", str(args.nacon_per_world), "--njmax", str(args.njmax),
         ]
@@ -195,7 +205,7 @@ def run_sweep(args: argparse.Namespace) -> int:
     out_dir = SIM_DIR / "outputs" / "bench"
     out_dir.mkdir(parents=True, exist_ok=True)
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-    path = out_dir / f"{args.impl}-{args.collision}-{stamp}.json"
+    path = out_dir / f"{args.body}-{args.impl}-{args.collision}-{stamp}.json"
     payload = {"args": vars(args), "env": info, "results": results}
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"\nsaved {path}")
@@ -219,6 +229,7 @@ def markdown_table(results: list[dict]) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--impl", choices=["jax", "warp"], default="jax")
+    ap.add_argument("--body", choices=BODIES, default="dog", help="dog：dm_control 成年犬；puppy：#3 幼崽参考身体")
     ap.add_argument("--collision", choices=COLLISION_MODES, default="floor", help="碰撞模式，见 mydog_sim.dog")
     ap.add_argument("--batch-sizes", default=DEFAULT_BATCHES)
     ap.add_argument("--steps", type=int, default=100, help="每次调用连续仿真的步数")
@@ -232,7 +243,7 @@ def main() -> int:
     ap.add_argument("--timeout", type=int, default=1800, help="单个并行数的超时（秒）")
     ap.add_argument("--single", type=int, default=None, help=argparse.SUPPRESS)
     args = ap.parse_args()
-    nacon, njmax = WARP_LIMITS[args.collision]
+    nacon, njmax = WARP_LIMITS[(args.body, args.collision)]
     if args.nacon_per_world is None:
         args.nacon_per_world = nacon
     if args.njmax is None:
