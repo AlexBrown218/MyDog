@@ -20,7 +20,7 @@ import numpy as np
 from scipy.optimize import least_squares
 
 from mydog_sim.puppy import (
-    METRICS, REPORT_METRICS, SHAPE_KEYS, compute_shape, load_base, load_config, model_metrics, shape_metrics, write_shape,
+    ABS_RESIDUAL_SCALE, METRICS, POSE_KEYS, POSE_PENALTY_DEG, REPORT_METRICS, SHAPE_KEYS, compute_shape, shape_params, load_base, load_config, model_metrics, shape_metrics, write_shape,
 )
 
 
@@ -42,15 +42,36 @@ def main() -> None:
     base = load_base()
     targets = targets_for(base, cfg)
 
+    ns = len(SHAPE_KEYS)
+
     def params_of(x):
-        return dict(zip(SHAPE_KEYS, np.exp(x)))
+        # 形状系数在对数空间里拟合（保证为正）；站姿角度以 30° 为单位线性拟合
+        p = dict(zip(SHAPE_KEYS, np.exp(x[:ns])))
+        p.update(zip(POSE_KEYS, 30.0 * x[ns:]))
+        return p
+
+    def residual(k, got):
+        if k in ABS_RESIDUAL_SCALE:
+            return (got - targets[k]) / ABS_RESIDUAL_SCALE[k]
+        return got / targets[k] - 1
 
     def residuals(x):
-        r = shape_metrics(base, compute_shape(base, params_of(x), cfg))["ratios"]
-        return np.array([r[k] / targets[k] - 1 for k in METRICS])
+        p = params_of(x)
+        r = shape_metrics(base, compute_shape(base, p, cfg))["ratios"]
+        fit = [residual(k, r[k]) for k in METRICS]
+        penalty = [0.05 * p[k] / POSE_PENALTY_DEG for k in POSE_KEYS]  # 轻微偏好小转角
+        return np.array(fit + penalty)
 
     t0 = time.perf_counter()
-    sol = least_squares(residuals, np.zeros(len(SHAPE_KEYS)), bounds=(np.log(0.2), np.log(5.0)), x_scale=0.3)
+    lo = np.r_[np.full(ns, np.log(0.2)), np.full(len(POSE_KEYS), -2.0)]
+    hi = np.r_[np.full(ns, np.log(5.0)), np.full(len(POSE_KEYS), 2.0)]
+    # 从配置里已有的系数出发（第一次运行时是 1 和 0），收敛更稳
+    p0 = shape_params(cfg)
+    x0 = np.r_[np.log([p0[k] for k in SHAPE_KEYS]), np.array([p0[k] for k in POSE_KEYS]) / 30.0]
+    x0 = np.clip(x0, lo + 1e-6, hi - 1e-6)
+    # 指标里有取最大/最小值的量法，不完全光滑：数值求导步长取大一些（1e-3）
+    sol = least_squares(residuals, x0, bounds=(lo, hi), x_scale="jac", diff_step=1e-3,
+                        xtol=1e-10, ftol=1e-10, gtol=1e-10, max_nfev=400)
     params = params_of(sol.x)
     final = shape_metrics(base, compute_shape(base, params, cfg))["ratios"]
     adult = model_metrics(base, base.adult)["ratios"]
@@ -58,9 +79,10 @@ def main() -> None:
     print(f"\n{'metric':22s} {'dm_control':>10s} {'target':>8s} {'fitted':>8s} {'error':>7s}")
     for k in REPORT_METRICS:
         note = "" if k in METRICS else "  (report only)"
-        print(f"{k:22s} {adult[k]:10.3f} {targets[k]:8.3f} {final[k]:8.3f} {final[k] / targets[k] - 1:+7.1%}{note}")
+        err = f"{final[k] - targets[k]:+7.3f}" if k in ABS_RESIDUAL_SCALE else f"{final[k] / targets[k] - 1:+7.1%}"
+        print(f"{k:22s} {adult[k]:10.3f} {targets[k]:8.3f} {final[k]:8.3f} {err}{note}")
     print("\nshape parameters:")
-    for k in SHAPE_KEYS:
+    for k in SHAPE_KEYS + POSE_KEYS:
         print(f"  {k:16s} {params[k]:.4f}")
     if not args.dry_run:
         write_shape(params)

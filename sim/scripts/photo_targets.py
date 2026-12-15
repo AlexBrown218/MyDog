@@ -27,7 +27,7 @@ CSV = Path(__file__).resolve().parents[2] / "docs" / "results" / "issue-3-refere
 SIDE_METRICS = [
     "chest_bottom_height", "body_length", "carpus_height", "hock_height",
     "head_length", "nose_to_eye", "head_depth", "ear_length", "tail_length", "front_leg_width",
-    "belly_height", "head_top_height",
+    "belly_height", "head_top_height", "rear_pastern_angle_deg", "rear_paw_offset", "paw_length",
 ]
 FRONT_METRICS = ["head_width", "chest_width"]
 

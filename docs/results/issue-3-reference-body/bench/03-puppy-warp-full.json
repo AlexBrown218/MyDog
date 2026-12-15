@@ -3,7 +3,7 @@
     "impl": "warp",
     "body": "puppy",
     "collision": "full",
-    "batch_sizes": "4096",
+    "batch_sizes": "2048,4096",
     "steps": 100,
     "repeats": 5,
     "iterations": null,
@@ -45,7 +45,7 @@
       "cone": "mjCONE_PYRAMIDAL",
       "integrator": "mjINT_EULER"
     },
-    "mujoco_c_single_thread_steps_per_s": 6615.076741566442,
+    "mujoco_c_single_thread_steps_per_s": 9664.108261516209,
     "python": "3.12.16",
     "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
     "cpu_count": 24,
@@ -53,16 +53,28 @@
   },
   "results": [
     {
+      "batch": 2048,
+      "ok": true,
+      "steps_per_s": 164116.89860902395,
+      "realtime_factor": 820.5844930451198,
+      "compile_s": 3.0963009420000276,
+      "wall_s": 6.239454978000026,
+      "peak_mem_mb": 2146.779296875,
+      "mem_limit_mb": 9212.0,
+      "diverged_fraction": 0.0,
+      "total_s": 13.786113668000041
+    },
+    {
       "batch": 4096,
       "ok": true,
-      "steps_per_s": 140535.25726428255,
-      "realtime_factor": 702.6762863214128,
-      "compile_s": 4.977752033999423,
-      "wall_s": 14.572855522999816,
+      "steps_per_s": 188307.10444346664,
+      "realtime_factor": 941.5355222173332,
+      "compile_s": 4.097172183999987,
+      "wall_s": 10.875850946000014,
       "peak_mem_mb": 4064.525634765625,
       "mem_limit_mb": 9212.0,
       "diverged_fraction": 0.0,
-      "total_s": 24.4878568059994
+      "total_s": 19.39253106800004
     }
   ]
 }

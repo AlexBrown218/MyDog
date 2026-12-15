@@ -41,15 +41,28 @@ REGIONS = (
 SHAPE_KEYS = (
     "fore_upper", "fore_paw", "hind_upper", "hind_paw", "leg_thickness",
     "trunk_depth", "trunk_width", "neck_length", "head_scale", "head_width", "head_depth",
-    "muzzle", "tail_length",
+    "muzzle", "tail_length", "paw_scale",
 )
+# 站姿系数（度，0 = dm_control 的默认站姿）：后腿在髋、踝处转动，让后爪落在身体下方、后脚掌接近垂直
+POSE_KEYS = ("hip_flex_deg", "knee_flex_deg", "ankle_flex_deg")
+POSE_JOINTS = {
+    "hip_flex_deg": ("hip_L_extend", "hip_R_extend"),
+    "knee_flex_deg": ("knee_L", "knee_R"),
+    "ankle_flex_deg": ("ankle_L", "ankle_R"),
+}
+# 拟合时对站姿转角的惩罚尺度（度）：转动分摊到几个关节上，每处转得小，皮肤变形更自然
+POSE_PENALTY_DEG = 60.0
 
-# 拟合用的指标，全部相对肩高
+# 拟合用的指标，除注明外都相对肩高
 METRICS = (
     "chest_bottom_height", "body_length", "carpus_height", "hock_height", "back_level",
     "head_length", "nose_to_eye", "head_depth", "head_width",
     "tail_length", "front_leg_width", "chest_width", "head_top_height",
+    "rear_pastern_angle_deg", "rear_paw_offset", "paw_length",
 )
+ANGLE_METRICS = ("rear_pastern_angle_deg",)  # 单位是度，不除以肩高
+# 拟合残差的尺度：这几项目标接近 0，用绝对误差 / 尺度；其余用相对误差
+ABS_RESIDUAL_SCALE = {"rear_pastern_angle_deg": 20.0, "rear_paw_offset": 0.1}
 # 只报告、不参与拟合的指标：腹部皮肤大多绑在胸骨和骨盆上，没有单独控制它的形状系数
 # 耳长由耳片尺寸直接按目标设定，也只报告
 REPORT_METRICS = METRICS + ("belly_height", "ear_length")
@@ -103,9 +116,11 @@ def load_config(path: Path | None = None) -> dict:
 
 
 def shape_params(cfg: dict) -> dict[str, float]:
-    """配置里的形状系数；没有拟合结果时全部为 1（即 dm_control 比例）。"""
+    """配置里的形状和站姿系数；没有拟合结果时形状为 1、站姿为 0（即 dm_control 的比例和站姿）。"""
     shape = cfg.get("shape", {})
-    return {k: float(shape.get(k, 1.0)) for k in SHAPE_KEYS}
+    p = {k: float(shape.get(k, 1.0)) for k in SHAPE_KEYS}
+    p.update({k: float(shape.get(k, 0.0)) for k in POSE_KEYS})
+    return p
 
 
 # ================================================================ 成年犬基础数据
@@ -130,8 +145,7 @@ class Base:
     meshes: dict[str, tuple[int, np.ndarray]]  # 几何体名 -> (body, 世界坐标顶点)
     eyes: np.ndarray  # (2, 3)
     eye_body: int
-    jaw_pivot: np.ndarray  # 下颌关节在世界坐标里的位置
-    jaw_axis: np.ndarray  # 下颌关节轴（世界坐标单位向量）
+    joints: dict[str, tuple[int, np.ndarray, np.ndarray]]  # 关节名 -> (body, 世界坐标位置, 世界坐标轴)
 
 
 def load_base() -> Base:
@@ -172,12 +186,17 @@ def load_base() -> Base:
         "torso": w(lambda n: n == "torso") >= 0.5,
         "pelvis": w(lambda n: n == "pelvis") >= 0.5,
         "front": w(lambda n: n == "torso" or n.startswith(("scapula_", "upper_arm_"))) >= 0.5,
-        "rear": w(lambda n: n == "pelvis" or n.startswith("upper_leg_")) >= 0.5,
+        "rear": w(lambda n: n == "pelvis") >= 0.5,  # 臀端是骨盆最后面的点，不含大腿
         "lumbar": w(lambda n: n.startswith("L_")) >= 0.5,
         "lower_arm_L": w(lambda n: n == "lower_arm_L") >= 0.5,
         "lower_arm_R": w(lambda n: n == "lower_arm_R") >= 0.5,
+
     }
     masks["head_w"] = w(lambda n: n in HEAD_BODIES)
+    # 前爪：绑在掌和指上、并且在成年犬模型里低于腕关节一半高度的顶点。顶点集合固定，量法连续
+    for s in ("L", "R"):
+        carpus_z = xpos[names.index(f"hand_{s}"), 2]
+        masks[f"front_paw_{s}"] = (w(lambda n, s=s: n in (f"hand_{s}", f"finger_{s}")) >= 0.5) & (skin_v[:, 2] < 0.5 * carpus_z)
 
     # 耳朵：头部顶点里，眼睛之后、头顶以上、偏两侧的那两簇（dm_control 犬是竖耳）
     eye_ids = [mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, g) for g in ("eye_L", "eye_R")]
@@ -200,13 +219,14 @@ def load_base() -> Base:
         a, n = m.mesh_vertadr[mid], m.mesh_vertnum[mid]
         meshes[g] = (int(m.geom_bodyid[gid]), d.geom_xpos[gid] + m.mesh_vert[a:a + n] @ d.geom_xmat[gid].reshape(3, 3).T)
 
-    j = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, "mandible")
-    jb = m.jnt_bodyid[j]
-    jaw_pivot = xpos[jb] + xmat[jb] @ m.jnt_pos[j]
-    jaw_axis = xmat[jb] @ m.jnt_axis[j]
+    joints = {}
+    for jn in ("mandible",) + sum(POSE_JOINTS.values(), ()):
+        j = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, jn)
+        jb = int(m.jnt_bodyid[j])
+        joints[jn] = (jb, xpos[jb] + xmat[jb] @ m.jnt_pos[j], xmat[jb] @ m.jnt_axis[j])
 
     return Base(m, names, parent, xpos, xmat, axis, skin_v, weights, bone_body, masks,
-                ear_pivot, ear_height, meshes, eyes, int(m.geom_bodyid[eye_ids[0]]), jaw_pivot, jaw_axis)
+                ear_pivot, ear_height, meshes, eyes, int(m.geom_bodyid[eye_ids[0]]), joints)
 
 
 # ================================================================ 形状变换
@@ -236,6 +256,8 @@ def body_scales(base: Base, p: dict[str, float]) -> np.ndarray:
             f, r = chain[part]
             a = base.axis[b]
             S[b] = r * np.eye(3) + (f - r) * np.outer(a, a)
+            if name.startswith(("finger_", "toe_")):  # 幼犬爪子大而圆：脚印放大，高度只放大平方根倍
+                S[b] = np.diag([p["paw_scale"], p["paw_scale"], math.sqrt(p["paw_scale"])]) @ S[b]
     return S
 
 
@@ -287,18 +309,26 @@ def _rotation(axis: np.ndarray, angle: float) -> np.ndarray:
 def compute_shape(base: Base, p: dict[str, float], cfg: dict) -> Shape:
     S = body_scales(base, p)
     n = len(base.names)
+    # 关节转动（成年犬世界坐标下绕关节轴转），沿骨骼链往下传：子 body 的总转动 = 父 body 的总转动 × 自己的转动
+    turns = {"mandible": -math.radians(cfg["appearance"]["jaw_close_deg"])}  # 合嘴
+    for key, names in POSE_JOINTS.items():
+        for jn in names:
+            turns[jn] = math.radians(p[key])
+    R_loc = np.tile(np.eye(3), (n, 1, 1))
+    pivot = base.xpos.copy()
+    for jn, angle in turns.items():
+        jb, piv, ax = base.joints[jn]
+        R_loc[jb] = _rotation(ax, angle) @ R_loc[jb]
+        pivot[jb] = piv
     R = np.tile(np.eye(3), (n, 1, 1))
-    jaw = base.names.index("jaw")
-    R[jaw] = _rotation(base.jaw_axis, -math.radians(cfg["appearance"]["jaw_close_deg"]))  # 合嘴
-    M = R @ S
+    M = np.zeros_like(S)
     O = np.zeros((n, 3))
     for b in range(1, n):
         pb = base.parent[b]
-        if b == jaw:  # 绕下颌关节转：关节点跟着头骨走，下颌绕它旋转
-            piv = O[pb] + M[pb] @ (base.jaw_pivot - base.xpos[pb])
-            O[b] = piv + M[b] @ (base.xpos[b] - base.jaw_pivot)
-        else:
-            O[b] = O[pb] + M[pb] @ (base.xpos[b] - base.xpos[pb])
+        R[b] = R[pb] @ R_loc[b]
+        M[b] = R[b] @ S[b]
+        piv = O[pb] + M[pb] @ (pivot[b] - base.xpos[pb])  # 关节点跟着父 body 走
+        O[b] = piv + M[b] @ (base.xpos[b] - pivot[b])
 
     def move(P: np.ndarray, b: int) -> np.ndarray:
         return O[b] + (np.asarray(P) - base.xpos[b]) @ M[b].T
@@ -372,6 +402,7 @@ def metrics(base: Base, V: np.ndarray, O: np.ndarray, meshes: dict[str, np.ndarr
     rear = float(V[mk["rear"] & ~mk["tail"] & (V[:, 2] >= chest) & (V[:, 2] <= H), 0].min())
     nose = float(V[head, 0].max())
     occiput = float(meshes["MergedSkull"][:, 0].min())
+    carpus = float(O[[idx["hand_L"], idx["hand_R"]], 2].mean())
     tail_ids = [idx[f"Ca_{i}"] for i in range(1, 22)]
     tail_path = float(np.linalg.norm(np.diff(O[tail_ids], axis=0), axis=1).sum())
     tail_tip = float(np.linalg.norm(V[mk["tail_tip"]] - O[tail_ids[-1]], axis=1).max())  # 最后一节之外的尾尖
@@ -379,7 +410,7 @@ def metrics(base: Base, V: np.ndarray, O: np.ndarray, meshes: dict[str, np.ndarr
         "withers_height": H,
         "chest_bottom_height": chest,
         "body_length": front - rear,
-        "carpus_height": float(O[[idx["hand_L"], idx["hand_R"]], 2].mean()),
+        "carpus_height": carpus,
         "hock_height": float(O[[idx["foot_L"], idx["foot_R"]], 2].mean()),
         "back_level": float(V[mk["pelvis"] & ~mk["tail"], 2].max()),
         "head_length": nose - occiput,
@@ -391,10 +422,22 @@ def metrics(base: Base, V: np.ndarray, O: np.ndarray, meshes: dict[str, np.ndarr
         "front_leg_width": float(np.mean([np.ptp(V[mk[k], 0]) for k in ("lower_arm_L", "lower_arm_R")])),
         "chest_width": float(np.ptp(V[mk["torso"], 1])),
         "belly_height": _belly_height(V, O[idx["L_4"]]),
+        "rear_pastern_angle_deg": _rear_pastern_angle(O, idx),
+        "rear_paw_offset": float(O[[idx["toe_L"], idx["toe_R"]], 0].mean()) - rear,
+        "paw_length": float(np.mean([np.ptp(V[mk[k], 0]) for k in ("front_paw_L", "front_paw_R")])),
         "head_top_height": float(V[head, 2].max()),
     }
-    ratios = {k: abs_[k] / H for k in REPORT_METRICS}
+    ratios = {k: abs_[k] if k in ANGLE_METRICS else abs_[k] / H for k in REPORT_METRICS}
     return {"abs": abs_, "ratios": ratios}
+
+
+def _rear_pastern_angle(O: np.ndarray, idx: dict) -> float:
+    """后脚掌（跗关节到爪）与竖直方向的夹角（度），爪在跗关节前方为正。左右平均。"""
+    a = []
+    for s in ("L", "R"):
+        d = O[idx[f"foot_anchor_{s}"]] - O[idx[f"foot_{s}"]]
+        a.append(math.degrees(math.atan2(d[0], -d[2])))
+    return float(np.mean(a))
 
 
 def _belly_height(V: np.ndarray, loin: np.ndarray) -> float:
@@ -917,7 +960,7 @@ def write_shape(params: dict[str, float], path: Path | None = None) -> None:
     """把拟合得到的形状系数写回配置的 [shape] 生成区。"""
     path = path or CONFIG_PATH
     text = path.read_text(encoding="utf-8")
-    body = "\n".join(f"{k} = {params[k]:.4f}" for k in SHAPE_KEYS)
+    body = "\n".join(f"{k} = {params[k]:.4f}" for k in SHAPE_KEYS + POSE_KEYS)
     new, n = re.subn(
         r"(# BEGIN generated by scripts/fit_puppy_shape.py[^\n]*\n)(.*?)(# END generated)",
         lambda mt: mt.group(1) + body + "\n" + mt.group(3),

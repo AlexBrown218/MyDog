@@ -13,6 +13,8 @@ from mujoco import mjx  # noqa: E402
 
 from mydog_sim.dog import settled_data  # noqa: E402
 from mydog_sim.puppy import (  # noqa: E402
+    ABS_RESIDUAL_SCALE,
+    ANGLE_METRICS,
     METRICS,
     REGIONS,
     build_puppy,
@@ -41,15 +43,20 @@ def test_withers_height_and_total_mass_match_targets(build):
 
 
 def test_proportions_match_photo_targets(build):
-    """编译后的模型按照片量法量出的比例，和照片目标相差不超过 1%（背线高低 3%）。"""
+    """编译后的模型按照片量法量出的比例和照片目标的差距，小于照片测量本身的误差（约 5%）。
+
+    比例相差不超过 3%；接近 0 的两项按绝对值：后脚掌角度 2°、后爪位置 0.02 倍肩高。
+    """
     got = model_metrics(build.base, build.model)["ratios"]
     targets = build.config["photo_targets"]
     for k in METRICS:
         if k == "back_level":
             adult = model_metrics(build.base, build.adult)["ratios"]["back_level"]
             assert got[k] == pytest.approx(adult, rel=0.03)
+        elif k in ABS_RESIDUAL_SCALE:
+            assert got[k] == pytest.approx(targets[k], abs=0.1 * ABS_RESIDUAL_SCALE[k] * 2), k
         else:
-            assert got[k] == pytest.approx(targets[k], rel=0.01), k
+            assert got[k] == pytest.approx(targets[k], rel=0.03), k
 
 
 def test_fit_geometry_matches_compiled_model(build):
@@ -57,7 +64,7 @@ def test_fit_geometry_matches_compiled_model(build):
     a = shape_metrics(build.base, build.shape)["ratios"]
     b = model_metrics(build.base, build.model)["ratios"]
     for k in METRICS:
-        assert a[k] == pytest.approx(b[k], abs=2e-3), k
+        assert a[k] == pytest.approx(b[k], abs=0.05 if k in ANGLE_METRICS else 2e-3), k
 
 
 def test_photo_targets_in_config_match_measurements():
@@ -74,6 +81,8 @@ def test_puppy_head_is_relatively_larger_than_adult(build):
     puppy = model_metrics(build.base, build.model)["ratios"]
     assert puppy["head_length"] > adult["head_length"]
     assert puppy["chest_bottom_height"] < adult["chest_bottom_height"]  # 腿相对更短
+    assert puppy["rear_paw_offset"] > adult["rear_paw_offset"]  # 后爪收到身体下方
+    assert puppy["paw_length"] > adult["paw_length"]  # 爪子更大
 
 
 def test_every_massive_body_has_a_region(build):

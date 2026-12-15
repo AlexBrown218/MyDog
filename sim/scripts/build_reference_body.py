@@ -130,7 +130,7 @@ def render_views(puppy, out: Path) -> None:
 
     w, h = 640, 480
     views = [
-        (render(puppy, [0.02, 0, 0.19], 90, -5, 0.46, w, h, fovy=25), "side"),
+        (render(puppy, [-0.02, 0, 0.20], 90, -5, 0.50, w, h, fovy=25), "side"),
         (render(puppy, [0.0, 0, 0.23], 180, -8, 0.48, w, h, fovy=25), "front"),
         (render(puppy, [0.08, 0, 0.24], 140, -22, 0.30, w, h, fovy=25), "three-quarter, head"),
     ]
@@ -173,7 +173,8 @@ def main() -> None:
     print(f"wrote {RESULTS_DIR} and {path}")
 
     if args.render:
-        render_compare(b.adult, b.model, b.scale, dims["adult"]["withers_height_m"], RESULTS_DIR / "compare.png")
+        h_adult, h_puppy = dims["adult"]["withers_height_m"], dims["puppy"]["withers_height_m"]
+        render_compare(b.adult, b.model, h_puppy / h_adult, h_adult, RESULTS_DIR / "compare.png")  # 第三格按肩高之比放大
         render_views(b.model, RESULTS_DIR / "views.png")
         print(f"rendered {RESULTS_DIR / 'compare.png'} and views.png")
 

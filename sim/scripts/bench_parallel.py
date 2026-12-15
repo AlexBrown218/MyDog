@@ -37,9 +37,10 @@ SIM_DIR = Path(__file__).resolve().parents[1]
 # warp 后端每个环境预留的（接触数, 约束行数），按（身体, 碰撞模式）分别设定。
 # 来自 scripts/contact_stats.py 的实测最大值（随机控制，5 个种子各 30 s），留约两倍余量：
 #   dog   floor：27 / 130    full：64 / 365   （#2）
-#   puppy floor：30 / 151    full：70 / 286   （#3）
+#   puppy floor：30 / 156    full：105 / 522  （#3）
 # 改了身体模型后要重新统计。预留过多会白占显存，过少会丢接触。
-# puppy full 取 128 / 768（余量 1.8 / 2.7 倍）：更大的预留在 4096 个环境时会触发 CUDA graph 错误 600。
+# puppy full 取 128 / 768，余量只有 1.2 / 1.5 倍：更大的预留在 4096 个环境时会触发 CUDA graph 错误 600。
+# 训练前要加溢出检查（#18）。
 WARP_LIMITS = {
     ("dog", "floor"): (64, 320),
     ("dog", "full"): (128, 768),

@@ -89,12 +89,13 @@ warp 后端要预先给每个环境分配接触和约束的空间（`--nacon-per
 
 `check_env.py`、`bench_parallel.py`、`contact_stats.py` 都有 `--body dog|puppy` 参数，默认 `dog`，这样 #2 报告里的命令照样能复现。
 
-幼崽参考身体由 `configs/puppy_body.toml` 和 `src/mydog_sim/puppy.py` 生成，配置是唯一的数据来源。它是按真实幼犬照片量出的比例，把 dm_control 犬分部位改造得到的。生成流程：
+幼崽参考身体由 `configs/puppy_body.toml` 和 `src/mydog_sim/puppy.py` 生成，配置是唯一的数据来源。它是按真实幼犬照片量出的比例和站姿，把 dm_control 犬分部位改造得到的。生成流程：
 
 ```bash
 uv run python scripts/photo_targets.py                   # 从照片测量表算出 13 周的目标比例（抄进配置 [photo_targets]）
 uv run python scripts/fit_puppy_shape.py                 # 拟合形状系数，写回配置 [shape]
 uv run python scripts/build_reference_body.py --render   # 生成模型，导出表格和渲染图
+uv run python scripts/silhouette.py --body puppy         # 侧面剪影（肩高 200 像素），用来叠到照片上检查比例和站姿
 ```
 
 照片测量表在 `docs/results/issue-3-reference-body/photo_measurements.csv`。最后一步会重新导出同目录下的关节表、质量表、尺寸和渲染图，并把可以单独载入的 XML 和贴图写到 `outputs/models/puppy_reference/`（不提交）。做法和结果见 [docs/results/issue-3-reference-body.md](../docs/results/issue-3-reference-body.md)。

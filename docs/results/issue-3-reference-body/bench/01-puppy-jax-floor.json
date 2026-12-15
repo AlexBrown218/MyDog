@@ -45,7 +45,7 @@
       "cone": "mjCONE_PYRAMIDAL",
       "integrator": "mjINT_EULER"
     },
-    "mujoco_c_single_thread_steps_per_s": 13566.274864689574,
+    "mujoco_c_single_thread_steps_per_s": 12875.275079447403,
     "python": "3.12.16",
     "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
     "cpu_count": 24,
@@ -55,14 +55,14 @@
     {
       "batch": 2048,
       "ok": true,
-      "steps_per_s": 30057.836867303926,
-      "realtime_factor": 150.28918433651964,
-      "compile_s": 61.23229564900066,
-      "wall_s": 34.06765445300152,
+      "steps_per_s": 23844.488762862733,
+      "realtime_factor": 119.22244381431366,
+      "compile_s": 56.89840761799999,
+      "wall_s": 42.94493416,
       "peak_mem_mb": 2026.5625,
       "mem_limit_mb": 9212.0,
       "diverged_fraction": 0.0,
-      "total_s": 99.61913494999862
+      "total_s": 104.655350295
     }
   ]
 }
