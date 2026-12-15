@@ -100,6 +100,22 @@ uv run python scripts/silhouette.py --body puppy         # 侧面剪影（肩高
 
 照片测量表在 `docs/results/issue-3-reference-body/photo_measurements.csv`。最后一步会重新导出同目录下的关节表、质量表、尺寸和渲染图，并把可以单独载入的 XML 和贴图写到 `outputs/models/puppy_reference/`（不提交）。做法和结果见 [docs/results/issue-3-reference-body.md](../docs/results/issue-3-reference-body.md)。
 
+## 动捕重定向
+
+AI4Animation 犬类动捕（CC BY-NC 4.0，只能用于研究阶段，重定向结果也一样）重定向到身体模型上（#4）：
+
+```bash
+uv run python scripts/download_ai4animation.py   # 下载并校验 SHA-256，解压到 data/ai4animation/（不提交）
+uv run python scripts/retarget_identity.py       # 恒等测试：管线本身不引入误差
+uv run python scripts/retarget_mocap.py          # 每类动作选一段，重定向到 puppy 和 dog，统计误差，画分帧图
+```
+
+- 代码：`src/mydog_sim/bvh.py`（BVH 解析和正向运动学）、`mocap_segments.py`（动作分类）、`retarget.py`（旋转迁移、着地锁定、逆运动学）。
+- 输出：`outputs/retarget/<body>/<类别>.npz`（不提交）。
+- 统计和分帧图：`docs/results/issue-4-mocap-retarget/`。
+
+做法和结果见 [docs/results/issue-4-mocap-retarget.md](../docs/results/issue-4-mocap-retarget.md)。
+
 ## 碰撞模式
 
 dm_control 犬模型原版有约 5,500 对候选碰撞，大部分是身体部件之间的自碰撞，还有给叼球任务准备的牙齿碰撞体。两种身体模型的载入函数都有 `collision=...` 参数，提供两种模式：
