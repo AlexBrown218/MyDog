@@ -208,7 +208,7 @@ def main() -> None:
             if body == "puppy":
                 puppy_Q[cat] = Q
     RESULTS.mkdir(parents=True, exist_ok=True)
-    (RESULTS / "retarget_stats.json").write_text(json.dumps(stats, indent=2, ensure_ascii=False), encoding="utf-8")
+    (RESULTS / "retarget_stats.json").write_text(json.dumps(stats, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     if puppy_Q and not args.no_render:
         render_strip(load_body("puppy", "full"), puppy_Q, RESULTS / "filmstrip.png")
         print(f"rendered {RESULTS / 'filmstrip.png'}")

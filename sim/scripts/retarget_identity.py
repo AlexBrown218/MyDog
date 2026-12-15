@@ -105,7 +105,7 @@ def main() -> None:
     text = json.dumps(out, indent=2)
     print(text)
     if args.out:
-        args.out.write_text(text + "\n", encoding="utf-8")
+        args.out.write_text(text + "\n", encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":
